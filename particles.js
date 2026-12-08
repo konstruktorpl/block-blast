@@ -392,10 +392,10 @@ class FXManager {
       }
     }
 
-    // Ambient floating sparks along the combo perimeter
+    // Delicate ambient sparks along the combo perimeter
     if (window.game && window.game.comboStreak >= 1 && window.game.metrics) {
       const m = window.game.metrics;
-      if (Math.random() < 0.35) {
+      if (Math.random() < 0.20) {
         const edge = Math.floor(Math.random() * 4);
         let sx, sy;
         if (edge === 0) { sx = m.boardX + Math.random() * m.boardSize; sy = m.boardY; }
@@ -406,41 +406,29 @@ class FXManager {
         const fc = window.game.currentFrameColor;
         const auraStyle = typeof window.game.getActiveComboAuraStyle === 'function'
           ? window.game.getActiveComboAuraStyle()
-          : 'orbit';
+          : 'aurora';
 
         let pShape = 'auraSpark';
-        let pVx = (Math.random() - 0.5) * 16;
-        let pVy = -20 - Math.random() * 26;
-        let pSize = 3.5 + Math.random() * 3.5;
-        let pLife = 0.65 + Math.random() * 0.35;
-        let pColor = Math.random() < 0.65 ? ((fc && fc.glowHex) || '#ff5cb8') : '#ffffff';
+        const pVx = (Math.random() - 0.5) * 10;
+        let pVy = -12 - Math.random() * 12;
+        let pSize = 2.0 + Math.random() * 1.8;
+        const pLife = 0.55 + Math.random() * 0.30;
+        let pColor = Math.random() < 0.7 ? ((fc && fc.glowHex) || '#ff5cb8') : '#ffffff';
         const pGlow = (fc && fc.hex) || '#ff2b85';
 
-        if (auraStyle === 'electric') {
-          pShape = 'electricZap';
-          pVx = (Math.random() - 0.5) * 34;
-          pVy = (Math.random() - 0.5) * 34 - 10;
-          pSize = 4.5 + Math.random() * 3.5;
-          pLife = 0.35 + Math.random() * 0.25;
-        } else if (auraStyle === 'prism') {
+        if (auraStyle === 'prism') {
           pShape = 'star';
-          pSize = 4.5 + Math.random() * 3.5;
+          pSize = 2.8 + Math.random() * 2.2;
+          pVy = -14 - Math.random() * 14;
           const pal = (window.game.theme && window.game.theme.palette) || [];
-          if (pal.length > 0 && Math.random() < 0.8) {
+          if (pal.length > 0 && Math.random() < 0.85) {
             const pc = pal[Math.floor(Math.random() * pal.length)];
             pColor = pc.glow || pc.top || pc.base || pColor;
           }
-        } else if (auraStyle === 'cyber') {
-          pShape = 'pixelCube';
-          pSize = 3 + Math.random() * 3;
-        } else if (auraStyle === 'pulse') {
-          pShape = 'bubble';
-          pVy = -14 - Math.random() * 18;
-          pSize = 4 + Math.random() * 3;
-        } else if (auraStyle === 'flame') {
+        } else if (auraStyle === 'embers') {
           pShape = 'auraSpark';
-          pVy = -34 - Math.random() * 32;
-          pSize = 4.5 + Math.random() * 4;
+          pSize = 2.2 + Math.random() * 2.2;
+          pVy = -18 - Math.random() * 16;
         }
 
         this.particles.push({
@@ -451,7 +439,7 @@ class FXManager {
           gravity: 0,
           size: pSize,
           rotation: Math.random() * Math.PI * 2,
-          vRot: (Math.random() - 0.5) * 4,
+          vRot: (Math.random() - 0.5) * 3,
           color: pColor,
           glow: pGlow,
           age: 0,
