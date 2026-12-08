@@ -575,109 +575,84 @@ class BlockBlastGame {
   }
 
   /**
-   * Draws 3D cartoon snowdrifts and glossy holly leaves on top shoulders of the 8x8 board within bounds.
+   * Draws grounded 3D snowdrifts resting directly on the upper rim and rounded shoulders of the 8x8 board.
    */
   drawHolidayBoardDecor(ctx, now, boardX, boardY, boardSize) {
     if (!this.isHoliday) return;
     ctx.save();
 
-    // Expressive cartoon snow caps draping slightly onto the top border edge
-    const drawSnowCap = (xStart, width, heightPeak, dripDepth = 3.2) => {
-      // Soft icy bottom lip shadow
-      ctx.beginPath();
-      ctx.moveTo(xStart, boardY + dripDepth);
-      ctx.bezierCurveTo(
-        xStart + width * 0.16,
-        boardY - heightPeak,
-        xStart + width * 0.45,
-        boardY - heightPeak * 0.92,
-        xStart + width * 0.64,
-        boardY - heightPeak * 0.48
-      );
-      ctx.bezierCurveTo(
-        xStart + width * 0.82,
-        boardY - heightPeak * 0.76,
-        xStart + width * 0.96,
-        boardY - heightPeak * 0.18,
-        xStart + width,
-        boardY + dripDepth
-      );
-      ctx.quadraticCurveTo(xStart + width * 0.76, boardY + dripDepth + 2.4, xStart + width * 0.5, boardY + 1.2);
-      ctx.quadraticCurveTo(xStart + width * 0.24, boardY + dripDepth + 2.2, xStart, boardY + dripDepth);
-      ctx.closePath();
-      ctx.fillStyle = '#c7e0ff';
-      ctx.shadowColor = 'rgba(15, 23, 42, 0.28)';
-      ctx.shadowBlur = 4;
-      ctx.fill();
-      ctx.shadowBlur = 0;
+    // Outer frame stroke sits around boardY - 2. Resting the snow bottom right across boardY - 2.6 .. boardY + 0.5
+    // covers the frame rail beneath it and adds a soft contact shadow onto the border ledge below.
+    const rimY = boardY - 2;
 
-      // Crisp pure-white top snow mass
+    const drawGroundedDrift = (x0, w, peak, cornerSide) => {
+      const leftCorner = cornerSide === 'left';
+      const rightCorner = cornerSide === 'right';
+      const baseLeftY = leftCorner ? rimY + 4.2 : rimY + 0.8;
+      const baseRightY = rightCorner ? rimY + 4.2 : rimY + 0.8;
+
+      const traceTop = () => {
+        ctx.moveTo(x0, baseLeftY);
+        ctx.bezierCurveTo(
+          x0 + (leftCorner ? 1.5 : w * 0.14),
+          rimY - peak * (leftCorner ? 0.52 : 0.72),
+          x0 + w * 0.28,
+          rimY - peak,
+          x0 + w * 0.52,
+          rimY - peak * 0.72
+        );
+        ctx.bezierCurveTo(
+          x0 + w * 0.74,
+          rimY - peak * 0.92,
+          x0 + w - (rightCorner ? 1.5 : w * 0.12),
+          rimY - peak * (rightCorner ? 0.52 : 0.65),
+          x0 + w,
+          baseRightY
+        );
+      };
+
+      // Subtle icy-blue bottom edge + contact shadow resting onto the board border ledge
       ctx.beginPath();
-      ctx.moveTo(xStart, boardY + dripDepth - 1.4);
+      traceTop();
+      ctx.quadraticCurveTo(x0 + w * 0.5, rimY + 2.6, x0, baseLeftY);
+      ctx.closePath();
+      ctx.save();
+      ctx.shadowColor = 'rgba(8, 16, 42, 0.45)';
+      ctx.shadowBlur = 4;
+      ctx.shadowOffsetY = 2;
+      ctx.fillStyle = '#cbe2ff';
+      ctx.fill();
+      ctx.restore();
+
+      // Main crisp white snow mound settled on top
+      ctx.beginPath();
+      ctx.moveTo(x0 + 0.4, baseLeftY - 1.2);
       ctx.bezierCurveTo(
-        xStart + width * 0.16,
-        boardY - heightPeak,
-        xStart + width * 0.45,
-        boardY - heightPeak * 0.92,
-        xStart + width * 0.64,
-        boardY - heightPeak * 0.48
+        x0 + (leftCorner ? 1.8 : w * 0.14),
+        rimY - peak * (leftCorner ? 0.52 : 0.72),
+        x0 + w * 0.28,
+        rimY - peak,
+        x0 + w * 0.52,
+        rimY - peak * 0.72
       );
       ctx.bezierCurveTo(
-        xStart + width * 0.82,
-        boardY - heightPeak * 0.76,
-        xStart + width * 0.96,
-        boardY - heightPeak * 0.18,
-        xStart + width,
-        boardY + dripDepth - 1.4
+        x0 + w * 0.74,
+        rimY - peak * 0.92,
+        x0 + w - (rightCorner ? 1.8 : w * 0.12),
+        rimY - peak * (rightCorner ? 0.52 : 0.65),
+        x0 + w - 0.4,
+        baseRightY - 1.2
       );
-      ctx.quadraticCurveTo(xStart + width * 0.76, boardY + dripDepth + 0.6, xStart + width * 0.5, boardY - 0.2);
-      ctx.quadraticCurveTo(xStart + width * 0.24, boardY + dripDepth + 0.5, xStart, boardY + dripDepth - 1.4);
+      ctx.quadraticCurveTo(x0 + w * 0.5, rimY + 0.9, x0 + 0.4, baseLeftY - 1.2);
       ctx.closePath();
       ctx.fillStyle = '#ffffff';
       ctx.fill();
     };
 
-    drawSnowCap(boardX + 4, Math.min(82, boardSize * 0.25), 8.8, 3.2);
-    drawSnowCap(boardX + boardSize - Math.min(88, boardSize * 0.27) - 4, Math.min(84, boardSize * 0.26), 8.2, 3.0);
-
-    // Glossy holly leaves & highlighted berries on the top-right shoulder
-    const hx = boardX + boardSize - 17;
-    const hy = boardY - 2;
-    for (const leaf of [
-      { ang: -0.42, len: 12, wid: 5.0, color: '#22c55e', hi: '#86efac' },
-      { ang: -2.48, len: 11, wid: 4.8, color: '#16a34a', hi: '#4ade80' }
-    ]) {
-      ctx.save();
-      ctx.translate(hx, hy);
-      ctx.rotate(leaf.ang);
-      ctx.beginPath();
-      ctx.ellipse(leaf.len * 0.5, 0, leaf.len * 0.5, leaf.wid * 0.5, 0, 0, Math.PI * 2);
-      ctx.fillStyle = leaf.color;
-      ctx.strokeStyle = '#14532d';
-      ctx.lineWidth = 0.9;
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.ellipse(leaf.len * 0.45, -leaf.wid * 0.14, leaf.len * 0.28, leaf.wid * 0.16, 0, 0, Math.PI * 2);
-      ctx.fillStyle = leaf.hi;
-      ctx.globalAlpha = 0.7;
-      ctx.fill();
-      ctx.restore();
-    }
-
-    for (const [dx, dy] of [[0, -1.5], [-3.4, 1.4], [3.2, 1.4]]) {
-      ctx.beginPath();
-      ctx.arc(hx + dx, hy + dy, 2.5, 0, Math.PI * 2);
-      ctx.fillStyle = '#ef4444';
-      ctx.strokeStyle = '#991b1b';
-      ctx.lineWidth = 0.8;
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(hx + dx - 0.7, hy + dy - 0.7, 0.85, 0, Math.PI * 2);
-      ctx.fillStyle = '#fecdd3';
-      ctx.fill();
-    }
+    const leftW = Math.min(70, boardSize * 0.22);
+    const rightW = Math.min(64, boardSize * 0.20);
+    drawGroundedDrift(boardX - 1.5, leftW, 6.2, 'left');
+    drawGroundedDrift(boardX + boardSize + 1.5 - rightW, rightW, 5.8, 'right');
 
     ctx.restore();
   }

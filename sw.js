@@ -1,15 +1,15 @@
-const CACHE_NAME = 'block-blast-ios-v66';
+const CACHE_NAME = 'block-blast-ios-v67';
 const ASSETS = [
   './',
   './index.html',
-  './style.css?v=66',
-  './quests.js?v=66',
-  './themes.js?v=66',
-  './audio.js?v=66',
-  './shapes.js?v=66',
-  './particles.js?v=66',
-  './leaderboard.js?v=66',
-  './game.js?v=66',
+  './style.css?v=67',
+  './quests.js?v=67',
+  './themes.js?v=67',
+  './audio.js?v=67',
+  './shapes.js?v=67',
+  './particles.js?v=67',
+  './leaderboard.js?v=67',
+  './game.js?v=67',
   './manifest.json',
   './icon.svg'
 ];
