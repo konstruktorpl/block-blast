@@ -44,6 +44,7 @@ class BlockBlastGame {
     this.comboStreak = 0;
     this.maxCombo = 1;
     this.movesCount = 0;
+    this.traysSinceJackpot = 0;
     this.revivesUsed = 0;
     this.movesSinceDot = 99;
     this.postReviveMoves = 99;
@@ -424,6 +425,7 @@ class BlockBlastGame {
     this.comboStreak = 0;
     this.maxCombo = 1;
     this.movesCount = 0;
+    this.traysSinceJackpot = 0;
     this.revivesUsed = 0;
     this.movesSinceDot = 99;
     this.postReviveMoves = 99;
@@ -655,8 +657,14 @@ class BlockBlastGame {
         movesCount: this.movesCount,
         initialBestScore: this.initialBestScore,
         movesSinceDot: this.movesSinceDot,
-        postReviveMoves: this.postReviveMoves
+        postReviveMoves: this.postReviveMoves,
+        traysSinceJackpot: this.traysSinceJackpot || 0
       });
+    }
+    if (this.tray.isJackpot) {
+      this.traysSinceJackpot = 0;
+    } else {
+      this.traysSinceJackpot = (this.traysSinceJackpot || 0) + 1;
     }
     this.tray.forEach((item, idx) => {
       if (item && !item.placed) {
@@ -1478,10 +1486,14 @@ class BlockBlastGame {
       // Authentic Block Blast Banner Callouts & Diamond Pop
       if (isAllClear) {
         this.fx.spawnBanner('ALL CLEAR!', `БОНУС +500`, '#51cf66');
-      } else if (this.comboStreak >= 1) {
-        this.fx.spawnBanner(`Combo ${this.comboStreak}`, totalLines >= 2 ? `+${totalLines} ЛИНИИ` : '', '#d2fba4', true);
       } else if (totalLines >= 2) {
-        this.fx.spawnBanner(this.getPraiseWord(totalLines), `${totalLines} ЛИНИИ СРАЗУ!`, '#66d9e8');
+        this.fx.spawnBanner(
+          this.getPraiseWord(totalLines),
+          this.comboStreak >= 2 ? `COMBO ${this.comboStreak} · ${totalLines} ЛИНИИ` : `${totalLines} ЛИНИИ СРАЗУ!`,
+          '#66d9e8'
+        );
+      } else if (this.comboStreak >= 1) {
+        this.fx.spawnBanner(`Combo ${this.comboStreak}`, '', '#d2fba4', true);
       }
 
       const diamond = document.getElementById('comboDiamond');
@@ -1500,7 +1512,7 @@ class BlockBlastGame {
 
       if (this.comboStreak > 0) {
         this.movesSinceLastClear += 1;
-        if (this.movesSinceLastClear >= 3) {
+        if (this.movesSinceLastClear >= 4) {
           this.comboStreak = 0;
           this.movesSinceLastClear = 0;
           const diamond = document.getElementById('comboDiamond');

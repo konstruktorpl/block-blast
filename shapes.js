@@ -541,11 +541,57 @@ function determineDDAMode(grid, score, meta, tension, overrun) {
   const movesCount = meta.movesCount || 0;
   const postReviveMoves = meta.postReviveMoves ?? 99;
 
-  if (movesCount < 30 || postReviveMoves < 6 || overrun <= 2800) {
+  if (movesCount < 45 || postReviveMoves < 6 || overrun <= 2800) {
     return 'EASY';
   }
 
   return 'HARD';
+}
+
+const SIMPLE_JACKPOT_IDS = ['h2', 'v2', 'h3', 'v3', 'c3_tl', 'c3_tr', 'c3_bl', 'c3_br', 'sq2', 'h4', 'v4'];
+
+/**
+ * Жадно собирает 3 простые фигуры подряд (последовательная симуляция), максимизируя очищенные линии.
+ * Возвращает { shapes: [s0, s1, s2], totalCleared } или null. Набор решаем по построению.
+ */
+function buildJackpotTray(grid) {
+  const simple = SHAPES.filter((s) => SIMPLE_JACKPOT_IDS.includes(s.id));
+  let best = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let g = grid;
+    const picked = [];
+    let total = 0;
+    for (let step = 0; step < 3; step++) {
+      let top = null;
+      for (const s of simple) {
+        for (const p of getAllValidPlacements(g, s)) {
+          const sim = simulatePlacement(g, s, p.r, p.c);
+          let lineFill = 0;
+          for (let i = 0; i < 8; i++) {
+            let rc = 0;
+            let cc = 0;
+            for (let j = 0; j < 8; j++) {
+              if (sim.grid[i][j] !== null) rc++;
+              if (sim.grid[j][i] !== null) cc++;
+            }
+            lineFill += rc * rc + cc * cc;
+          }
+          const empty = 64 - countOccupiedCells(sim.grid);
+          const score = sim.cleared * 1000 + (empty === 64 ? 3000 : 0)
+            - countTrappedSingleHoles(sim.grid) * 60 + lineFill * 0.5 + Math.random() * 40;
+          if (!top || score > top.score) top = { s, sim, score };
+        }
+      }
+      if (!top) break;
+      picked.push(top.s);
+      total += top.sim.cleared;
+      g = top.sim.grid;
+    }
+    if (picked.length === 3 && (!best || total > best.totalCleared)) {
+      best = { shapes: picked, totalCleared: total };
+    }
+  }
+  return best;
 }
 
 /**
@@ -596,7 +642,7 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
 
     // Gradual increase in awkward/angular pieces past record (softer than sudden flood)
     if (isAwkward) {
-      w *= (0.45 + tension * 1.15);
+      w *= (tension === 0 ? 0.25 : 0.45 + tension * 1.15);
     }
     if (tension > 0.2 && (s.id.startsWith('bigL_') || s.id.startsWith('l_') || s.id.startsWith('t_'))) {
       w *= (1.0 + tension * 0.60);
@@ -610,8 +656,8 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
   const holeFillingShapes = findHoleFillingShapes(grid);
 
   const ddaMode = determineDDAMode(grid, score, meta, tension, overrun);
-  const isEarlyShield = movesCount < 30 && overrun <= 2800;
-  const isEarlyHoneymoon = movesCount < 6;
+  const isEarlyShield = movesCount < 45 && overrun <= 2800;
+  const isEarlyHoneymoon = movesCount < 12;
   const isHighCombo = comboStreak >= 4;
 
   // Dynamic Director Probability (gradual drop past record, converges fairly without sudden cliff):
@@ -623,11 +669,11 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
     const baseComboAssist = 0.90 - superComboTaper;
     assistChance = Math.max(0.18, baseComboAssist - tension * 0.56);
   } else if (comboStreak >= 1) {
-    assistChance = Math.max(0.22, 0.88 - tension * 0.62);
+    assistChance = Math.max(0.22, 0.95 - tension * 0.62);
   } else if (fillRatio >= 0.28) {
-    assistChance = Math.max(0.16, 0.86 - tension * 0.66);
+    assistChance = Math.max(0.16, 0.95 - tension * 0.66);
   } else {
-    assistChance = Math.max(0.14, 0.78 - tension * 0.60);
+    assistChance = Math.max(0.14, 0.90 - tension * 0.60);
   }
 
   const hasAssists = keyClearingShapes.length > 0 || holeFillingShapes.length > 0;
@@ -636,7 +682,22 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
   let bestCandidate = null;
   let bestScore = -1;
 
-  if (shouldAssist) {
+  let isJackpot = false;
+  const traysSinceJackpot = meta.traysSinceJackpot ?? 0;
+  let jackpotChance = 0;
+  if (movesCount < 45) jackpotChance = 0.55;
+  else if (traysSinceJackpot >= 3) jackpotChance = Math.min(0.6, 0.16 + (traysSinceJackpot - 3) * 0.08);
+  if (fillRatio >= 0.55) jackpotChance = Math.max(jackpotChance, 0.5);
+  jackpotChance *= (1 - tension * 0.5);
+  if (Math.random() < jackpotChance) {
+    const jp = buildJackpotTray(grid);
+    if (jp && jp.totalCleared >= 2) {
+      bestCandidate = jp.shapes.slice();
+      isJackpot = true;
+    }
+  }
+
+  if (!bestCandidate && shouldAssist) {
     const candidate = [null, null, null];
     const availableSlots = [0, 1, 2];
 
@@ -842,7 +903,7 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
 
   // Ultra-rare authentic 1x1 Rescue Dot (`dot1`) — gradually tapers at high post-record tension
   const movesSinceDot = meta.movesSinceDot ?? 99;
-  if (!bestCandidate.some((s) => s.id === 'dot1') && dotRescue) {
+  if (!bestCandidate.some((s) => s.id === 'dot1') && dotRescue && !isJackpot) {
     const noNormalFits = normalFitting.length === 0;
     const isEmergencyClear = fillRatio >= 0.54 && keyClearingShapes.length === 0 && dotRescue.cleared >= 1;
     let dotChance = 0;
@@ -868,7 +929,7 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
   }
 
   // Assign distinct colors from the current theme palette
-  return bestCandidate.map((shape, idx) => {
+  const result = bestCandidate.map((shape, idx) => {
     const colorIndex = (Math.floor(Math.random() * palette.length) + idx) % palette.length;
     return {
       slotIndex: idx,
@@ -881,6 +942,8 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
       offsetY: 0
     };
   });
+  result.isJackpot = isJackpot;
+  return result;
 }
 
 /**
@@ -1214,6 +1277,7 @@ window.findClutchSingleDotRescue = findClutchSingleDotRescue;
 window.computeBoardFitness = computeBoardFitness;
 window.evaluateTrayAllPermutations = evaluateTrayAllPermutations;
 window.determineDDAMode = determineDDAMode;
+window.buildJackpotTray = buildJackpotTray;
 window.generateStartingBoard = generateStartingBoard;
 window.generateSmartTray = generateSmartTray;
 window.generateOpeningHand = generateOpeningHand;
