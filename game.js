@@ -48,6 +48,9 @@ class BlockBlastGame {
     this.boardFrameFlash = 0;
     this.hasCelebratedRecord = false;
     this.currentFrameColor = null;
+    this.comboAuraStyles = ['orbit', 'electric', 'prism', 'flame', 'cyber', 'pulse'];
+    this.comboAuraIndex = Math.floor(Math.random() * this.comboAuraStyles.length);
+    this.comboAuraClears = 0;
     this.revivesUsed = 0;
     this.movesSinceDot = 99;
     this.postReviveMoves = 99;
@@ -327,6 +330,229 @@ class BlockBlastGame {
     return colorObj;
   }
 
+  getActiveComboAuraStyle() {
+    if (!this.comboAuraStyles || this.comboAuraStyles.length === 0) return 'orbit';
+    return this.comboAuraStyles[this.comboAuraIndex % this.comboAuraStyles.length] || 'orbit';
+  }
+
+  /**
+   * Maps normalized perimeter coordinate t in [0, 1) to { x, y } along the square border.
+   */
+  getBoardPerimeterPoint(x, y, size, t) {
+    const u = ((t % 1) + 1) % 1;
+    const d = u * 4;
+    if (d < 1) return { x: x + d * size, y };
+    if (d < 2) return { x: x + size, y: y + (d - 1) * size };
+    if (d < 3) return { x: x + size - (d - 2) * size, y: y + size };
+    return { x, y: y + size - (d - 3) * size };
+  }
+
+  /**
+   * Renders one of 6 rotating combo aura styles around the board in harmony with the active theme color.
+   */
+  drawComboBoardAura(ctx, now, boardX, boardY, boardSize, frameCol, flash) {
+    const style = this.getActiveComboAuraStyle();
+    const intensity = Math.min(1, 0.35 + this.comboStreak * 0.12);
+    const pulse = 0.72 + 0.28 * Math.sin(now * 0.009);
+    const expand = 2;
+    const fx = boardX - expand;
+    const fy = boardY - expand;
+    const fSize = boardSize + expand * 2;
+    const baseLineWidth = Math.min(4.8, 2.6 + this.comboStreak * 0.32 + flash * 1.2);
+    const palette = (this.theme && this.theme.palette && this.theme.palette.length > 0)
+      ? this.theme.palette
+      : window.THEMES.classic.palette;
+
+    // Subtle glowing base frame common to all combo styles
+    ctx.save();
+    window.roundRectPath(ctx, fx, fy, fSize, fSize, 8);
+    ctx.lineWidth = baseLineWidth;
+    const baseAlpha = Math.min(1, (style === 'pulse' ? 0.85 : 0.68) * pulse + flash * 0.32);
+    ctx.strokeStyle = `rgba(${frameCol.r}, ${frameCol.g}, ${frameCol.b}, ${baseAlpha.toFixed(3)})`;
+    ctx.shadowColor = frameCol.glowHex;
+    ctx.shadowBlur = 12 + Math.round(12 * intensity) + flash * 10;
+    ctx.stroke();
+    ctx.restore();
+
+    if (style === 'orbit') {
+      // Two bright comets chasing around the board perimeter
+      const tHead = (now * 0.00024) % 1;
+      const tailSteps = 12;
+      for (let c = 0; c < 2; c++) {
+        const headPos = (tHead + c * 0.5) % 1;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.shadowColor = frameCol.glowHex;
+        ctx.shadowBlur = 14 + flash * 8;
+        for (let s = 0; s < tailSteps; s++) {
+          const p0 = this.getBoardPerimeterPoint(fx, fy, fSize, headPos - (s + 1) * 0.012);
+          const p1 = this.getBoardPerimeterPoint(fx, fy, fSize, headPos - s * 0.012);
+          const fade = 1 - s / tailSteps;
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.lineWidth = Math.max(1.5, (baseLineWidth + 1.2) * fade);
+          ctx.strokeStyle = s < 3
+            ? `rgba(255, 255, 255, ${(0.85 * fade).toFixed(3)})`
+            : `rgba(${frameCol.r}, ${frameCol.g}, ${frameCol.b}, ${(0.85 * fade).toFixed(3)})`;
+          ctx.stroke();
+        }
+        const pt = this.getBoardPerimeterPoint(fx, fy, fSize, headPos);
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 3.2 + intensity * 1.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    } else if (style === 'electric') {
+      // Crackling micro-lightning arcs jumping along edges (~15 Hz deterministic step)
+      const seedBase = Math.floor(now / 65);
+      const pseudoRand = (n) => {
+        const v = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+        return v - Math.floor(v);
+      };
+      const arcCount = this.comboStreak >= 4 ? 3 : 2;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.shadowColor = frameCol.glowHex;
+      ctx.shadowBlur = 14 + intensity * 8;
+      for (let a = 0; a < arcCount; a++) {
+        const startT = pseudoRand(seedBase * 17 + a * 31);
+        const span = 0.08 + pseudoRand(seedBase * 23 + a * 13) * 0.09;
+        const edgeIdx = Math.floor(startT * 4);
+        const segs = 5;
+        ctx.beginPath();
+        for (let k = 0; k <= segs; k++) {
+          const pt = this.getBoardPerimeterPoint(fx, fy, fSize, startT + (span * k) / segs);
+          let jx = 0;
+          let jy = 0;
+          if (k > 0 && k < segs) {
+            const jitter = (pseudoRand(seedBase * 53 + a * 19 + k * 7) - 0.5) * (9 + intensity * 6);
+            if (edgeIdx === 0 || edgeIdx === 2) jy = jitter;
+            else jx = jitter;
+          }
+          if (k === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x + jx, pt.y + jy);
+        }
+        ctx.lineWidth = 2.1 + intensity * 1.1;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (style === 'prism') {
+      // Smooth rotating multi-color prism gradient around the border
+      const cx = boardX + boardSize / 2;
+      const cy = boardY + boardSize / 2;
+      const angle = (now * 0.0018) % (Math.PI * 2);
+      ctx.save();
+      let strokeGrad;
+      if (typeof ctx.createConicGradient === 'function') {
+        strokeGrad = ctx.createConicGradient(angle, cx, cy);
+        for (let i = 0; i < palette.length; i++) {
+          const c = palette[i];
+          strokeGrad.addColorStop(i / palette.length, c.glow || c.top || c.base);
+        }
+        strokeGrad.addColorStop(1, palette[0].glow || palette[0].top || palette[0].base);
+      } else {
+        const rad = fSize * 0.72;
+        strokeGrad = ctx.createLinearGradient(
+          cx + Math.cos(angle) * rad,
+          cy + Math.sin(angle) * rad,
+          cx - Math.cos(angle) * rad,
+          cy - Math.sin(angle) * rad
+        );
+        for (let i = 0; i < palette.length; i++) {
+          const c = palette[i];
+          strokeGrad.addColorStop(i / Math.max(1, palette.length - 1), c.glow || c.top || c.base);
+        }
+      }
+      window.roundRectPath(ctx, fx, fy, fSize, fSize, 8);
+      ctx.lineWidth = baseLineWidth + 0.8;
+      ctx.strokeStyle = strokeGrad;
+      ctx.shadowColor = frameCol.glowHex;
+      ctx.shadowBlur = 16 + intensity * 10;
+      ctx.stroke();
+      ctx.restore();
+    } else if (style === 'flame') {
+      // Twin breathing energy aura rings with bright inner rim
+      const wave = 2.5 * Math.sin(now * 0.007);
+      const outerExp = expand + 3.5 + wave;
+      const fx2 = boardX - outerExp;
+      const fy2 = boardY - outerExp;
+      const fSize2 = boardSize + outerExp * 2;
+      ctx.save();
+      const grad = ctx.createLinearGradient(fx2, fy2, fx2, fy2 + fSize2);
+      grad.addColorStop(0, frameCol.glowHex);
+      grad.addColorStop(0.5, `rgba(${frameCol.r}, ${frameCol.g}, ${frameCol.b}, 0.55)`);
+      grad.addColorStop(1, frameCol.glowHex);
+      window.roundRectPath(ctx, fx2, fy2, fSize2, fSize2, 10);
+      ctx.lineWidth = 2.2 + intensity * 1.4;
+      ctx.strokeStyle = grad;
+      ctx.shadowColor = frameCol.glowHex;
+      ctx.shadowBlur = 18 + intensity * 10;
+      ctx.stroke();
+
+      window.roundRectPath(ctx, fx, fy, fSize, fSize, 8);
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(0.45 * pulse).toFixed(3)})`;
+      ctx.shadowBlur = 0;
+      ctx.stroke();
+      ctx.restore();
+    } else if (style === 'cyber') {
+      // Running laser dashes plus bright pulsing L-brackets on all 4 corners
+      ctx.save();
+      if (typeof ctx.setLineDash === 'function') {
+        ctx.setLineDash([18, 12]);
+        ctx.lineDashOffset = -(now * 0.11);
+      }
+      window.roundRectPath(ctx, fx, fy, fSize, fSize, 8);
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = '#ffffff';
+      ctx.shadowColor = frameCol.glowHex;
+      ctx.shadowBlur = 10;
+      ctx.stroke();
+      if (typeof ctx.setLineDash === 'function') {
+        ctx.setLineDash([]);
+      }
+
+      const arm = 22;
+      const ce = expand + 3;
+      const cx0 = boardX - ce;
+      const cy0 = boardY - ce;
+      const cx1 = boardX + boardSize + ce;
+      const cy1 = boardY + boardSize + ce;
+      ctx.lineWidth = 3.2 + intensity * 0.8;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = frameCol.glowHex;
+      ctx.shadowColor = frameCol.glowHex;
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.moveTo(cx0, cy0 + arm); ctx.lineTo(cx0, cy0); ctx.lineTo(cx0 + arm, cy0);
+      ctx.moveTo(cx1 - arm, cy0); ctx.lineTo(cx1, cy0); ctx.lineTo(cx1, cy0 + arm);
+      ctx.moveTo(cx1, cy1 - arm); ctx.lineTo(cx1, cy1); ctx.lineTo(cx1 - arm, cy1);
+      ctx.moveTo(cx0 + arm, cy1); ctx.lineTo(cx0, cy1); ctx.lineTo(cx0, cy1 - arm);
+      ctx.stroke();
+      ctx.restore();
+    } else if (style === 'pulse') {
+      // Expanding concentric rectangular echo waves outward from the board
+      ctx.save();
+      ctx.shadowColor = frameCol.glowHex;
+      ctx.shadowBlur = 10;
+      for (let k = 0; k < 2; k++) {
+        const phase = ((now / 1400) + k * 0.5) % 1;
+        const ex = expand + phase * (11 + intensity * 4);
+        const alpha = (1 - phase) * (0.55 + intensity * 0.25);
+        window.roundRectPath(ctx, boardX - ex, boardY - ex, boardSize + ex * 2, boardSize + ex * 2, 8 + phase * 5);
+        ctx.lineWidth = Math.max(1.2, (2.6 - phase * 1.2));
+        ctx.strokeStyle = `rgba(${frameCol.r}, ${frameCol.g}, ${frameCol.b}, ${alpha.toFixed(3)})`;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
   isOnStartScreen() {
     const startScreen = document.getElementById('startScreen');
     return Boolean(startScreen && !startScreen.classList.contains('hidden'));
@@ -476,6 +702,8 @@ class BlockBlastGame {
     this.traysSinceJackpot = 0;
     this.boardFrameFlash = 0;
     this.hasCelebratedRecord = false;
+    this.comboAuraIndex = this.comboAuraStyles ? Math.floor(Math.random() * this.comboAuraStyles.length) : 0;
+    this.comboAuraClears = 0;
     this.revivesUsed = 0;
     this.movesSinceDot = 99;
     this.postReviveMoves = 99;
@@ -1411,6 +1639,18 @@ class BlockBlastGame {
       if (this.comboStreak > this.maxCombo) {
         this.maxCombo = this.comboStreak;
       }
+      if (this.comboAuraStyles && this.comboAuraStyles.length > 0) {
+        if (this.comboStreak === 1) {
+          this.comboAuraIndex = (this.comboAuraIndex + 1) % this.comboAuraStyles.length;
+          this.comboAuraClears = 0;
+        } else {
+          this.comboAuraClears = (this.comboAuraClears || 0) + 1;
+          if (this.comboAuraClears >= 3) {
+            this.comboAuraClears = 0;
+            this.comboAuraIndex = (this.comboAuraIndex + 1) % this.comboAuraStyles.length;
+          }
+        }
+      }
       this.movesSinceLastClear = 0;
 
       // Clear cells & spawn staggered shatter FX (periodically cycles: numbers, cubes, lightning, fireworks, bubbles, stars)
@@ -2042,24 +2282,21 @@ class BlockBlastGame {
     // 1.1 Dynamic Ambient & Combo Board Frame (smoothly shifts through active theme palette)
     const frameCol = this.getBoardFrameColor(now);
     const flash = this.boardFrameFlash || 0;
-    const isCombo = this.comboStreak >= 1;
-    const pulse = isCombo
-      ? (0.72 + 0.28 * Math.sin(now * 0.009))
-      : (0.62 + 0.16 * Math.sin(now * 0.0035));
-    ctx.save();
-    const expand = 2;
-    window.roundRectPath(ctx, boardX - expand, boardY - expand, boardSize + expand * 2, boardSize + expand * 2, 8);
-    ctx.lineWidth = isCombo
-      ? Math.min(4.8, 2.8 + this.comboStreak * 0.35 + flash * 1.2)
-      : (2.2 + flash * 1.6);
-    const strokeAlpha = Math.min(1, (isCombo ? 0.88 : 0.62) * pulse + flash * 0.35);
-    ctx.strokeStyle = `rgba(${frameCol.r}, ${frameCol.g}, ${frameCol.b}, ${strokeAlpha.toFixed(3)})`;
-    ctx.shadowColor = frameCol.glowHex;
-    ctx.shadowBlur = isCombo
-      ? (14 + Math.min(14, this.comboStreak * 2.5) + flash * 10)
-      : (10 + flash * 12);
-    ctx.stroke();
-    ctx.restore();
+    if (this.comboStreak >= 1) {
+      this.drawComboBoardAura(ctx, now, boardX, boardY, boardSize, frameCol, flash);
+    } else {
+      const pulse = 0.62 + 0.16 * Math.sin(now * 0.0035);
+      ctx.save();
+      const expand = 2;
+      window.roundRectPath(ctx, boardX - expand, boardY - expand, boardSize + expand * 2, boardSize + expand * 2, 8);
+      ctx.lineWidth = 2.2 + flash * 1.6;
+      const strokeAlpha = Math.min(1, 0.62 * pulse + flash * 0.35);
+      ctx.strokeStyle = `rgba(${frameCol.r}, ${frameCol.g}, ${frameCol.b}, ${strokeAlpha.toFixed(3)})`;
+      ctx.shadowColor = frameCol.glowHex;
+      ctx.shadowBlur = 10 + flash * 12;
+      ctx.stroke();
+      ctx.restore();
+    }
 
     const gridOriginX = boardX + boardPad;
     const gridOriginY = boardY + boardPad;

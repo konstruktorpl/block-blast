@@ -404,20 +404,59 @@ class FXManager {
         else { sx = m.boardX; sy = m.boardY + Math.random() * m.boardSize; }
 
         const fc = window.game.currentFrameColor;
+        const auraStyle = typeof window.game.getActiveComboAuraStyle === 'function'
+          ? window.game.getActiveComboAuraStyle()
+          : 'orbit';
+
+        let pShape = 'auraSpark';
+        let pVx = (Math.random() - 0.5) * 16;
+        let pVy = -20 - Math.random() * 26;
+        let pSize = 3.5 + Math.random() * 3.5;
+        let pLife = 0.65 + Math.random() * 0.35;
+        let pColor = Math.random() < 0.65 ? ((fc && fc.glowHex) || '#ff5cb8') : '#ffffff';
+        const pGlow = (fc && fc.hex) || '#ff2b85';
+
+        if (auraStyle === 'electric') {
+          pShape = 'electricZap';
+          pVx = (Math.random() - 0.5) * 34;
+          pVy = (Math.random() - 0.5) * 34 - 10;
+          pSize = 4.5 + Math.random() * 3.5;
+          pLife = 0.35 + Math.random() * 0.25;
+        } else if (auraStyle === 'prism') {
+          pShape = 'star';
+          pSize = 4.5 + Math.random() * 3.5;
+          const pal = (window.game.theme && window.game.theme.palette) || [];
+          if (pal.length > 0 && Math.random() < 0.8) {
+            const pc = pal[Math.floor(Math.random() * pal.length)];
+            pColor = pc.glow || pc.top || pc.base || pColor;
+          }
+        } else if (auraStyle === 'cyber') {
+          pShape = 'pixelCube';
+          pSize = 3 + Math.random() * 3;
+        } else if (auraStyle === 'pulse') {
+          pShape = 'bubble';
+          pVy = -14 - Math.random() * 18;
+          pSize = 4 + Math.random() * 3;
+        } else if (auraStyle === 'flame') {
+          pShape = 'auraSpark';
+          pVy = -34 - Math.random() * 32;
+          pSize = 4.5 + Math.random() * 4;
+        }
+
         this.particles.push({
           x: sx,
           y: sy,
-          vx: (Math.random() - 0.5) * 16,
-          vy: -20 - Math.random() * 26,
+          vx: pVx,
+          vy: pVy,
           gravity: 0,
-          size: 3.5 + Math.random() * 3.5,
+          size: pSize,
           rotation: Math.random() * Math.PI * 2,
           vRot: (Math.random() - 0.5) * 4,
-          color: Math.random() < 0.65 ? ((fc && fc.glowHex) || '#ff5cb8') : '#ffffff',
-          glow: (fc && fc.hex) || '#ff2b85',
+          color: pColor,
+          glow: pGlow,
           age: 0,
-          life: 0.65 + Math.random() * 0.35,
-          shape: 'auraSpark'
+          life: pLife,
+          shape: pShape
         });
       }
     }
