@@ -541,31 +541,58 @@ function determineDDAMode(grid, score, meta, tension, overrun) {
   const movesCount = meta.movesCount || 0;
   const postReviveMoves = meta.postReviveMoves ?? 99;
 
-  if (movesCount < 45 || postReviveMoves < 6 || overrun <= 2800) {
+  if (movesCount < 30 || postReviveMoves < 6 || overrun <= 2800) {
     return 'EASY';
   }
 
   return 'HARD';
 }
 
-const SIMPLE_JACKPOT_IDS = ['h2', 'v2', 'h3', 'v3', 'c3_tl', 'c3_tr', 'c3_bl', 'c3_br', 'sq2', 'h4', 'v4'];
+const AESTHETIC_EXCLUDE_PREFIXES = ['diag', 'z_', 's_'];
 
 /**
- * Жадно собирает 3 простые фигуры подряд (последовательная симуляция), максимизируя очищенные линии.
- * Возвращает { shapes: [s0, s1, s2], totalCleared } или null. Набор решаем по построению.
+ * Counts how many edges of a shape placement touch existing blocks or board walls
+ * ("snug jigsaw-fit" contact score — makes pieces click into pockets like original Block Blast).
+ */
+function computeSnugContactScore(grid, shape, startR, startC) {
+  let contacts = 0;
+  for (let i = 0; i < shape.cells.length; i++) {
+    const r = startR + shape.cells[i].r;
+    const c = startC + shape.cells[i].c;
+    if (r === 0 || grid[r - 1][c] !== null) contacts++;
+    if (r === 7 || grid[r + 1][c] !== null) contacts++;
+    if (c === 0 || grid[r][c - 1] !== null) contacts++;
+    if (c === 7 || grid[r][c + 1] !== null) contacts++;
+  }
+  return contacts;
+}
+
+/**
+ * Собирает эстетически «идеальный» набор из 3 чистых геометрических фигур Block Blast
+ * (включая крупные 3x3, 2x3, 5-палки, Big L, без рваных диагоналей и зигзагов),
+ * которые плотно ложатся в контур поля и чисто сжигают 2+ линии.
  */
 function buildJackpotTray(grid) {
-  const simple = SHAPES.filter((s) => SIMPLE_JACKPOT_IDS.includes(s.id));
+  const cleanPool = SHAPES.filter(
+    (s) => !s.isRescueOnly && !AESTHETIC_EXCLUDE_PREFIXES.some((p) => s.id.startsWith(p))
+  );
   let best = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     let g = grid;
     const picked = [];
-    let total = 0;
+    let totalCleared = 0;
+    let totalFitQuality = 0;
     for (let step = 0; step < 3; step++) {
       let top = null;
-      for (const s of simple) {
-        for (const p of getAllValidPlacements(g, s)) {
+      for (const s of cleanPool) {
+        const placements = getAllValidPlacements(g, s);
+        for (let pi = 0; pi < placements.length; pi++) {
+          const p = placements[pi];
+          const contacts = computeSnugContactScore(g, s, p.r, p.c);
           const sim = simulatePlacement(g, s, p.r, p.c);
+          const trapped = countTrappedSingleHoles(sim.grid);
+          const empty = 64 - countOccupiedCells(sim.grid);
+
           let lineFill = 0;
           for (let i = 0; i < 8; i++) {
             let rc = 0;
@@ -576,19 +603,35 @@ function buildJackpotTray(grid) {
             }
             lineFill += rc * rc + cc * cc;
           }
-          const empty = 64 - countOccupiedCells(sim.grid);
-          const score = sim.cleared * 1000 + (empty === 64 ? 3000 : 0)
-            - countTrappedSingleHoles(sim.grid) * 60 + lineFill * 0.5 + Math.random() * 40;
-          if (!top || score > top.score) top = { s, sim, score };
+
+          const multiBonus = sim.cleared >= 2 ? 420 : 0;
+          const sculpturalBonus = s.blockCount >= 4 ? s.blockCount * 22 : s.blockCount * 8;
+          const score =
+            sim.cleared * 950 +
+            multiBonus +
+            (empty === 64 ? 3000 : 0) +
+            contacts * 18 +
+            sculpturalBonus -
+            trapped * 80 +
+            lineFill * 0.45 +
+            Math.random() * 45;
+
+          if (!top || score > top.score) {
+            top = { s, sim, score, contacts };
+          }
         }
       }
       if (!top) break;
       picked.push(top.s);
-      total += top.sim.cleared;
+      totalCleared += top.sim.cleared;
+      totalFitQuality += top.contacts;
       g = top.sim.grid;
     }
-    if (picked.length === 3 && (!best || total > best.totalCleared)) {
-      best = { shapes: picked, totalCleared: total };
+    if (
+      picked.length === 3 &&
+      (!best || totalCleared > best.totalCleared || (totalCleared === best.totalCleared && totalFitQuality > best.fitQuality))
+    ) {
+      best = { shapes: picked, totalCleared, fitQuality: totalFitQuality };
     }
   }
   return best;
@@ -656,8 +699,8 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
   const holeFillingShapes = findHoleFillingShapes(grid);
 
   const ddaMode = determineDDAMode(grid, score, meta, tension, overrun);
-  const isEarlyShield = movesCount < 45 && overrun <= 2800;
-  const isEarlyHoneymoon = movesCount < 12;
+  const isEarlyShield = movesCount < 30 && overrun <= 2800;
+  const isEarlyHoneymoon = movesCount < 8;
   const isHighCombo = comboStreak >= 4;
 
   // Dynamic Director Probability (gradual drop past record, converges fairly without sudden cliff):
@@ -669,11 +712,11 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
     const baseComboAssist = 0.90 - superComboTaper;
     assistChance = Math.max(0.18, baseComboAssist - tension * 0.56);
   } else if (comboStreak >= 1) {
-    assistChance = Math.max(0.22, 0.95 - tension * 0.62);
+    assistChance = Math.max(0.22, 0.90 - tension * 0.62);
   } else if (fillRatio >= 0.28) {
-    assistChance = Math.max(0.16, 0.95 - tension * 0.66);
+    assistChance = Math.max(0.16, 0.88 - tension * 0.66);
   } else {
-    assistChance = Math.max(0.14, 0.90 - tension * 0.60);
+    assistChance = Math.max(0.14, 0.82 - tension * 0.60);
   }
 
   const hasAssists = keyClearingShapes.length > 0 || holeFillingShapes.length > 0;
@@ -685,10 +728,10 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
   let isJackpot = false;
   const traysSinceJackpot = meta.traysSinceJackpot ?? 0;
   let jackpotChance = 0;
-  if (movesCount < 45) jackpotChance = 0.55;
-  else if (traysSinceJackpot >= 3) jackpotChance = Math.min(0.6, 0.16 + (traysSinceJackpot - 3) * 0.08);
-  if (fillRatio >= 0.55) jackpotChance = Math.max(jackpotChance, 0.5);
-  jackpotChance *= (1 - tension * 0.5);
+  if (movesCount < 30) jackpotChance = 0.34;
+  else if (traysSinceJackpot >= 3) jackpotChance = Math.min(0.48, 0.16 + (traysSinceJackpot - 3) * 0.08);
+  if (fillRatio >= 0.55) jackpotChance = Math.max(jackpotChance, 0.42);
+  jackpotChance *= (1 - tension * 0.55);
   if (Math.random() < jackpotChance) {
     const jp = buildJackpotTray(grid);
     if (jp && jp.totalCleared >= 2) {

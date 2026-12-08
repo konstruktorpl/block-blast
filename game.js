@@ -45,6 +45,9 @@ class BlockBlastGame {
     this.maxCombo = 1;
     this.movesCount = 0;
     this.traysSinceJackpot = 0;
+    this.boardFrameFlash = 0;
+    this.hasCelebratedRecord = false;
+    this.currentFrameColor = null;
     this.revivesUsed = 0;
     this.movesSinceDot = 99;
     this.postReviveMoves = 99;
@@ -279,6 +282,51 @@ class BlockBlastGame {
     return (surface && surface.themeColor) || '#3f5aa5';
   }
 
+  /**
+   * Computes a smoothly shifting RGB & glow hex color along the active theme palette
+   * so the board border organically breathes and shifts colors on its own.
+   */
+  getBoardFrameColor(now) {
+    const palette = (this.theme && this.theme.palette && this.theme.palette.length > 0)
+      ? this.theme.palette
+      : window.THEMES.classic.palette;
+    const len = palette.length;
+    const pos = ((now || 0) / 5500) % len;
+    const i0 = Math.floor(pos);
+    const i1 = (i0 + 1) % len;
+    const frac = 0.5 - 0.5 * Math.cos((pos - i0) * Math.PI);
+
+    const parseHex = (hex) => {
+      const clean = (hex || '#4d75db').replace('#', '');
+      const full = clean.length === 3
+        ? clean.split('').map((ch) => ch + ch).join('')
+        : clean.slice(0, 6);
+      const n = parseInt(full, 16);
+      if (isNaN(n)) return [77, 117, 219];
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+    const toHex = (r, g, b) =>
+      '#' + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+
+    const c0 = parseHex(palette[i0].base);
+    const c1 = parseHex(palette[i1].base);
+    const r = Math.round(c0[0] + (c1[0] - c0[0]) * frac);
+    const g = Math.round(c0[1] + (c1[1] - c0[1]) * frac);
+    const b = Math.round(c0[2] + (c1[2] - c0[2]) * frac);
+
+    const g0 = parseHex(palette[i0].glow || palette[i0].top || palette[i0].base);
+    const g1 = parseHex(palette[i1].glow || palette[i1].top || palette[i1].base);
+    const glowHex = toHex(
+      g0[0] + (g1[0] - g0[0]) * frac,
+      g0[1] + (g1[1] - g0[1]) * frac,
+      g0[2] + (g1[2] - g0[2]) * frac
+    );
+
+    const colorObj = { r, g, b, hex: toHex(r, g, b), glowHex };
+    this.currentFrameColor = colorObj;
+    return colorObj;
+  }
+
   isOnStartScreen() {
     const startScreen = document.getElementById('startScreen');
     return Boolean(startScreen && !startScreen.classList.contains('hidden'));
@@ -426,6 +474,8 @@ class BlockBlastGame {
     this.maxCombo = 1;
     this.movesCount = 0;
     this.traysSinceJackpot = 0;
+    this.boardFrameFlash = 0;
+    this.hasCelebratedRecord = false;
     this.revivesUsed = 0;
     this.movesSinceDot = 99;
     this.postReviveMoves = 99;
@@ -1470,6 +1520,7 @@ class BlockBlastGame {
         navigator.vibrate(totalLines >= 2 || this.comboStreak >= 2 ? [25, 35, 45] : 22);
       }
 
+      this.boardFrameFlash = 1.0;
       this.fx.triggerShake(Math.min(14, 4 + totalLines * 2.5 + this.comboStreak * 1.2), 0.26);
 
       // Floating score popup at placed piece center
@@ -1526,6 +1577,12 @@ class BlockBlastGame {
     if (this.score > this.bestScore) {
       this.bestScore = this.score;
       localStorage.setItem('bb_best_score', String(this.bestScore));
+      if (!this.hasCelebratedRecord && this.initialBestScore > 0 && this.score > this.initialBestScore) {
+        this.hasCelebratedRecord = true;
+        this.boardFrameFlash = 1.0;
+        this.fx.spawnBanner('НОВЫЙ РЕКОРД!', this.score.toLocaleString('ru-RU'), '#ffd43b');
+        window.soundEngine.playNewRecord();
+      }
       if (window.leaderboardManager) {
         window.leaderboardManager.recordLocalProgress(this.bestScore, this.maxCombo || 1, 0);
       }
@@ -1746,6 +1803,10 @@ class BlockBlastGame {
       if (window.questManager) {
         window.questManager.checkTimeExpiry();
       }
+    }
+
+    if (this.boardFrameFlash > 0) {
+      this.boardFrameFlash = Math.max(0, this.boardFrameFlash - dt * 2.2);
     }
 
     const easeOutBack = (x, overshoot = 1.35) => {
@@ -1979,19 +2040,27 @@ class BlockBlastGame {
     ctx.stroke();
     ctx.restore();
 
-    // 1.1 Authentic Combo Neon Aura (Vibrant Magenta/Pink pulsating aura with sparks)
-    if (this.comboStreak >= 1) {
-      const auraPulse = 0.72 + 0.28 * Math.sin(now * 0.009);
-      ctx.save();
-      const expand = 2;
-      window.roundRectPath(ctx, boardX - expand, boardY - expand, boardSize + expand * 2, boardSize + expand * 2, 8);
-      ctx.lineWidth = Math.min(4.5, 2.5 + this.comboStreak * 0.35);
-      ctx.strokeStyle = `rgba(255, 68, 185, ${0.85 * auraPulse})`;
-      ctx.shadowColor = '#ff2b85';
-      ctx.shadowBlur = 14 + Math.min(12, this.comboStreak * 2.5);
-      ctx.stroke();
-      ctx.restore();
-    }
+    // 1.1 Dynamic Ambient & Combo Board Frame (smoothly shifts through active theme palette)
+    const frameCol = this.getBoardFrameColor(now);
+    const flash = this.boardFrameFlash || 0;
+    const isCombo = this.comboStreak >= 1;
+    const pulse = isCombo
+      ? (0.72 + 0.28 * Math.sin(now * 0.009))
+      : (0.62 + 0.16 * Math.sin(now * 0.0035));
+    ctx.save();
+    const expand = 2;
+    window.roundRectPath(ctx, boardX - expand, boardY - expand, boardSize + expand * 2, boardSize + expand * 2, 8);
+    ctx.lineWidth = isCombo
+      ? Math.min(4.8, 2.8 + this.comboStreak * 0.35 + flash * 1.2)
+      : (2.2 + flash * 1.6);
+    const strokeAlpha = Math.min(1, (isCombo ? 0.88 : 0.62) * pulse + flash * 0.35);
+    ctx.strokeStyle = `rgba(${frameCol.r}, ${frameCol.g}, ${frameCol.b}, ${strokeAlpha.toFixed(3)})`;
+    ctx.shadowColor = frameCol.glowHex;
+    ctx.shadowBlur = isCombo
+      ? (14 + Math.min(14, this.comboStreak * 2.5) + flash * 10)
+      : (10 + flash * 12);
+    ctx.stroke();
+    ctx.restore();
 
     const gridOriginX = boardX + boardPad;
     const gridOriginY = boardY + boardPad;

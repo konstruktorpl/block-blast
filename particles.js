@@ -403,6 +403,7 @@ class FXManager {
         else if (edge === 2) { sx = m.boardX + Math.random() * m.boardSize; sy = m.boardY + m.boardSize; }
         else { sx = m.boardX; sy = m.boardY + Math.random() * m.boardSize; }
 
+        const fc = window.game.currentFrameColor;
         this.particles.push({
           x: sx,
           y: sy,
@@ -412,8 +413,8 @@ class FXManager {
           size: 3.5 + Math.random() * 3.5,
           rotation: Math.random() * Math.PI * 2,
           vRot: (Math.random() - 0.5) * 4,
-          color: Math.random() < 0.65 ? '#ff5cb8' : '#ffffff',
-          glow: '#ff2b85',
+          color: Math.random() < 0.65 ? ((fc && fc.glowHex) || '#ff5cb8') : '#ffffff',
+          glow: (fc && fc.hex) || '#ff2b85',
           age: 0,
           life: 0.65 + Math.random() * 0.35,
           shape: 'auraSpark'

@@ -2025,7 +2025,7 @@ button {
       <div class="settings-footer">
         <button id="btnReloadApp" class="settings-reload-btn">
           <span>Обновить игру / очистить кэш</span>
-          <span class="version-pill"><span>v59</span><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path fill="currentColor" d="M20.5 3.5V9H15z"/></svg></span>
+          <span class="version-pill"><span>v60</span><svg class="inline-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path fill="currentColor" d="M20.5 3.5V9H15z"/></svg></span>
         </button>
       </div>
     </div>
@@ -3882,31 +3882,58 @@ function determineDDAMode(grid, score, meta, tension, overrun) {
   const movesCount = meta.movesCount || 0;
   const postReviveMoves = meta.postReviveMoves ?? 99;
 
-  if (movesCount < 45 || postReviveMoves < 6 || overrun <= 2800) {
+  if (movesCount < 30 || postReviveMoves < 6 || overrun <= 2800) {
     return 'EASY';
   }
 
   return 'HARD';
 }
 
-const SIMPLE_JACKPOT_IDS = ['h2', 'v2', 'h3', 'v3', 'c3_tl', 'c3_tr', 'c3_bl', 'c3_br', 'sq2', 'h4', 'v4'];
+const AESTHETIC_EXCLUDE_PREFIXES = ['diag', 'z_', 's_'];
 
 /**
- * Жадно собирает 3 простые фигуры подряд (последовательная симуляция), максимизируя очищенные линии.
- * Возвращает { shapes: [s0, s1, s2], totalCleared } или null. Набор решаем по построению.
+ * Counts how many edges of a shape placement touch existing blocks or board walls
+ * ("snug jigsaw-fit" contact score — makes pieces click into pockets like original Block Blast).
+ */
+function computeSnugContactScore(grid, shape, startR, startC) {
+  let contacts = 0;
+  for (let i = 0; i < shape.cells.length; i++) {
+    const r = startR + shape.cells[i].r;
+    const c = startC + shape.cells[i].c;
+    if (r === 0 || grid[r - 1][c] !== null) contacts++;
+    if (r === 7 || grid[r + 1][c] !== null) contacts++;
+    if (c === 0 || grid[r][c - 1] !== null) contacts++;
+    if (c === 7 || grid[r][c + 1] !== null) contacts++;
+  }
+  return contacts;
+}
+
+/**
+ * Собирает эстетически «идеальный» набор из 3 чистых геометрических фигур Block Blast
+ * (включая крупные 3x3, 2x3, 5-палки, Big L, без рваных диагоналей и зигзагов),
+ * которые плотно ложатся в контур поля и чисто сжигают 2+ линии.
  */
 function buildJackpotTray(grid) {
-  const simple = SHAPES.filter((s) => SIMPLE_JACKPOT_IDS.includes(s.id));
+  const cleanPool = SHAPES.filter(
+    (s) => !s.isRescueOnly && !AESTHETIC_EXCLUDE_PREFIXES.some((p) => s.id.startsWith(p))
+  );
   let best = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     let g = grid;
     const picked = [];
-    let total = 0;
+    let totalCleared = 0;
+    let totalFitQuality = 0;
     for (let step = 0; step < 3; step++) {
       let top = null;
-      for (const s of simple) {
-        for (const p of getAllValidPlacements(g, s)) {
+      for (const s of cleanPool) {
+        const placements = getAllValidPlacements(g, s);
+        for (let pi = 0; pi < placements.length; pi++) {
+          const p = placements[pi];
+          const contacts = computeSnugContactScore(g, s, p.r, p.c);
           const sim = simulatePlacement(g, s, p.r, p.c);
+          const trapped = countTrappedSingleHoles(sim.grid);
+          const empty = 64 - countOccupiedCells(sim.grid);
+
           let lineFill = 0;
           for (let i = 0; i < 8; i++) {
             let rc = 0;
@@ -3917,19 +3944,35 @@ function buildJackpotTray(grid) {
             }
             lineFill += rc * rc + cc * cc;
           }
-          const empty = 64 - countOccupiedCells(sim.grid);
-          const score = sim.cleared * 1000 + (empty === 64 ? 3000 : 0)
-            - countTrappedSingleHoles(sim.grid) * 60 + lineFill * 0.5 + Math.random() * 40;
-          if (!top || score > top.score) top = { s, sim, score };
+
+          const multiBonus = sim.cleared >= 2 ? 420 : 0;
+          const sculpturalBonus = s.blockCount >= 4 ? s.blockCount * 22 : s.blockCount * 8;
+          const score =
+            sim.cleared * 950 +
+            multiBonus +
+            (empty === 64 ? 3000 : 0) +
+            contacts * 18 +
+            sculpturalBonus -
+            trapped * 80 +
+            lineFill * 0.45 +
+            Math.random() * 45;
+
+          if (!top || score > top.score) {
+            top = { s, sim, score, contacts };
+          }
         }
       }
       if (!top) break;
       picked.push(top.s);
-      total += top.sim.cleared;
+      totalCleared += top.sim.cleared;
+      totalFitQuality += top.contacts;
       g = top.sim.grid;
     }
-    if (picked.length === 3 && (!best || total > best.totalCleared)) {
-      best = { shapes: picked, totalCleared: total };
+    if (
+      picked.length === 3 &&
+      (!best || totalCleared > best.totalCleared || (totalCleared === best.totalCleared && totalFitQuality > best.fitQuality))
+    ) {
+      best = { shapes: picked, totalCleared, fitQuality: totalFitQuality };
     }
   }
   return best;
@@ -3997,8 +4040,8 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
   const holeFillingShapes = findHoleFillingShapes(grid);
 
   const ddaMode = determineDDAMode(grid, score, meta, tension, overrun);
-  const isEarlyShield = movesCount < 45 && overrun <= 2800;
-  const isEarlyHoneymoon = movesCount < 12;
+  const isEarlyShield = movesCount < 30 && overrun <= 2800;
+  const isEarlyHoneymoon = movesCount < 8;
   const isHighCombo = comboStreak >= 4;
 
   // Dynamic Director Probability (gradual drop past record, converges fairly without sudden cliff):
@@ -4010,11 +4053,11 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
     const baseComboAssist = 0.90 - superComboTaper;
     assistChance = Math.max(0.18, baseComboAssist - tension * 0.56);
   } else if (comboStreak >= 1) {
-    assistChance = Math.max(0.22, 0.95 - tension * 0.62);
+    assistChance = Math.max(0.22, 0.90 - tension * 0.62);
   } else if (fillRatio >= 0.28) {
-    assistChance = Math.max(0.16, 0.95 - tension * 0.66);
+    assistChance = Math.max(0.16, 0.88 - tension * 0.66);
   } else {
-    assistChance = Math.max(0.14, 0.90 - tension * 0.60);
+    assistChance = Math.max(0.14, 0.82 - tension * 0.60);
   }
 
   const hasAssists = keyClearingShapes.length > 0 || holeFillingShapes.length > 0;
@@ -4026,10 +4069,10 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
   let isJackpot = false;
   const traysSinceJackpot = meta.traysSinceJackpot ?? 0;
   let jackpotChance = 0;
-  if (movesCount < 45) jackpotChance = 0.55;
-  else if (traysSinceJackpot >= 3) jackpotChance = Math.min(0.6, 0.16 + (traysSinceJackpot - 3) * 0.08);
-  if (fillRatio >= 0.55) jackpotChance = Math.max(jackpotChance, 0.5);
-  jackpotChance *= (1 - tension * 0.5);
+  if (movesCount < 30) jackpotChance = 0.34;
+  else if (traysSinceJackpot >= 3) jackpotChance = Math.min(0.48, 0.16 + (traysSinceJackpot - 3) * 0.08);
+  if (fillRatio >= 0.55) jackpotChance = Math.max(jackpotChance, 0.42);
+  jackpotChance *= (1 - tension * 0.55);
   if (Math.random() < jackpotChance) {
     const jp = buildJackpotTray(grid);
     if (jp && jp.totalCleared >= 2) {
@@ -5030,6 +5073,7 @@ class FXManager {
         else if (edge === 2) { sx = m.boardX + Math.random() * m.boardSize; sy = m.boardY + m.boardSize; }
         else { sx = m.boardX; sy = m.boardY + Math.random() * m.boardSize; }
 
+        const fc = window.game.currentFrameColor;
         this.particles.push({
           x: sx,
           y: sy,
@@ -5039,8 +5083,8 @@ class FXManager {
           size: 3.5 + Math.random() * 3.5,
           rotation: Math.random() * Math.PI * 2,
           vRot: (Math.random() - 0.5) * 4,
-          color: Math.random() < 0.65 ? '#ff5cb8' : '#ffffff',
-          glow: '#ff2b85',
+          color: Math.random() < 0.65 ? ((fc && fc.glowHex) || '#ff5cb8') : '#ffffff',
+          glow: (fc && fc.hex) || '#ff2b85',
           age: 0,
           life: 0.65 + Math.random() * 0.35,
           shape: 'auraSpark'
@@ -5702,6 +5746,9 @@ class BlockBlastGame {
     this.maxCombo = 1;
     this.movesCount = 0;
     this.traysSinceJackpot = 0;
+    this.boardFrameFlash = 0;
+    this.hasCelebratedRecord = false;
+    this.currentFrameColor = null;
     this.revivesUsed = 0;
     this.movesSinceDot = 99;
     this.postReviveMoves = 99;
@@ -5936,6 +5983,51 @@ class BlockBlastGame {
     return (surface && surface.themeColor) || '#3f5aa5';
   }
 
+  /**
+   * Computes a smoothly shifting RGB & glow hex color along the active theme palette
+   * so the board border organically breathes and shifts colors on its own.
+   */
+  getBoardFrameColor(now) {
+    const palette = (this.theme && this.theme.palette && this.theme.palette.length > 0)
+      ? this.theme.palette
+      : window.THEMES.classic.palette;
+    const len = palette.length;
+    const pos = ((now || 0) / 5500) % len;
+    const i0 = Math.floor(pos);
+    const i1 = (i0 + 1) % len;
+    const frac = 0.5 - 0.5 * Math.cos((pos - i0) * Math.PI);
+
+    const parseHex = (hex) => {
+      const clean = (hex || '#4d75db').replace('#', '');
+      const full = clean.length === 3
+        ? clean.split('').map((ch) => ch + ch).join('')
+        : clean.slice(0, 6);
+      const n = parseInt(full, 16);
+      if (isNaN(n)) return [77, 117, 219];
+      return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    };
+    const toHex = (r, g, b) =>
+      '#' + [r, g, b].map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+
+    const c0 = parseHex(palette[i0].base);
+    const c1 = parseHex(palette[i1].base);
+    const r = Math.round(c0[0] + (c1[0] - c0[0]) * frac);
+    const g = Math.round(c0[1] + (c1[1] - c0[1]) * frac);
+    const b = Math.round(c0[2] + (c1[2] - c0[2]) * frac);
+
+    const g0 = parseHex(palette[i0].glow || palette[i0].top || palette[i0].base);
+    const g1 = parseHex(palette[i1].glow || palette[i1].top || palette[i1].base);
+    const glowHex = toHex(
+      g0[0] + (g1[0] - g0[0]) * frac,
+      g0[1] + (g1[1] - g0[1]) * frac,
+      g0[2] + (g1[2] - g0[2]) * frac
+    );
+
+    const colorObj = { r, g, b, hex: toHex(r, g, b), glowHex };
+    this.currentFrameColor = colorObj;
+    return colorObj;
+  }
+
   isOnStartScreen() {
     const startScreen = document.getElementById('startScreen');
     return Boolean(startScreen && !startScreen.classList.contains('hidden'));
@@ -6083,6 +6175,8 @@ class BlockBlastGame {
     this.maxCombo = 1;
     this.movesCount = 0;
     this.traysSinceJackpot = 0;
+    this.boardFrameFlash = 0;
+    this.hasCelebratedRecord = false;
     this.revivesUsed = 0;
     this.movesSinceDot = 99;
     this.postReviveMoves = 99;
@@ -7127,6 +7221,7 @@ class BlockBlastGame {
         navigator.vibrate(totalLines >= 2 || this.comboStreak >= 2 ? [25, 35, 45] : 22);
       }
 
+      this.boardFrameFlash = 1.0;
       this.fx.triggerShake(Math.min(14, 4 + totalLines * 2.5 + this.comboStreak * 1.2), 0.26);
 
       // Floating score popup at placed piece center
@@ -7183,6 +7278,12 @@ class BlockBlastGame {
     if (this.score > this.bestScore) {
       this.bestScore = this.score;
       localStorage.setItem('bb_best_score', String(this.bestScore));
+      if (!this.hasCelebratedRecord && this.initialBestScore > 0 && this.score > this.initialBestScore) {
+        this.hasCelebratedRecord = true;
+        this.boardFrameFlash = 1.0;
+        this.fx.spawnBanner('НОВЫЙ РЕКОРД!', this.score.toLocaleString('ru-RU'), '#ffd43b');
+        window.soundEngine.playNewRecord();
+      }
       if (window.leaderboardManager) {
         window.leaderboardManager.recordLocalProgress(this.bestScore, this.maxCombo || 1, 0);
       }
@@ -7403,6 +7504,10 @@ class BlockBlastGame {
       if (window.questManager) {
         window.questManager.checkTimeExpiry();
       }
+    }
+
+    if (this.boardFrameFlash > 0) {
+      this.boardFrameFlash = Math.max(0, this.boardFrameFlash - dt * 2.2);
     }
 
     const easeOutBack = (x, overshoot = 1.35) => {
@@ -7636,19 +7741,27 @@ class BlockBlastGame {
     ctx.stroke();
     ctx.restore();
 
-    // 1.1 Authentic Combo Neon Aura (Vibrant Magenta/Pink pulsating aura with sparks)
-    if (this.comboStreak >= 1) {
-      const auraPulse = 0.72 + 0.28 * Math.sin(now * 0.009);
-      ctx.save();
-      const expand = 2;
-      window.roundRectPath(ctx, boardX - expand, boardY - expand, boardSize + expand * 2, boardSize + expand * 2, 8);
-      ctx.lineWidth = Math.min(4.5, 2.5 + this.comboStreak * 0.35);
-      ctx.strokeStyle = `rgba(255, 68, 185, ${0.85 * auraPulse})`;
-      ctx.shadowColor = '#ff2b85';
-      ctx.shadowBlur = 14 + Math.min(12, this.comboStreak * 2.5);
-      ctx.stroke();
-      ctx.restore();
-    }
+    // 1.1 Dynamic Ambient & Combo Board Frame (smoothly shifts through active theme palette)
+    const frameCol = this.getBoardFrameColor(now);
+    const flash = this.boardFrameFlash || 0;
+    const isCombo = this.comboStreak >= 1;
+    const pulse = isCombo
+      ? (0.72 + 0.28 * Math.sin(now * 0.009))
+      : (0.62 + 0.16 * Math.sin(now * 0.0035));
+    ctx.save();
+    const expand = 2;
+    window.roundRectPath(ctx, boardX - expand, boardY - expand, boardSize + expand * 2, boardSize + expand * 2, 8);
+    ctx.lineWidth = isCombo
+      ? Math.min(4.8, 2.8 + this.comboStreak * 0.35 + flash * 1.2)
+      : (2.2 + flash * 1.6);
+    const strokeAlpha = Math.min(1, (isCombo ? 0.88 : 0.62) * pulse + flash * 0.35);
+    ctx.strokeStyle = `rgba(${frameCol.r}, ${frameCol.g}, ${frameCol.b}, ${strokeAlpha.toFixed(3)})`;
+    ctx.shadowColor = frameCol.glowHex;
+    ctx.shadowBlur = isCombo
+      ? (14 + Math.min(14, this.comboStreak * 2.5) + flash * 10)
+      : (10 + flash * 12);
+    ctx.stroke();
+    ctx.restore();
 
     const gridOriginX = boardX + boardPad;
     const gridOriginY = boardY + boardPad;
