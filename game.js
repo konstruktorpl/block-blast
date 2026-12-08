@@ -575,71 +575,122 @@ class BlockBlastGame {
   }
 
   /**
-   * Draws scattered snow clusters and fine frost speckles resting along the full top rim of the 8x8 board.
+   * Draws a single continuous snowbank with distinct organic humps resting across the top rim of the 8x8 board.
    */
   drawHolidayBoardDecor(ctx, now, boardX, boardY, boardSize) {
     if (!this.isHoliday) return;
     ctx.save();
 
     const rimY = boardY - 2;
+    const x0 = boardX + 3;
+    const span = boardSize - 6;
 
-    const drawScatteredCluster = (tStart, tEnd, h1, h2, dip = 1.1) => {
-      const x0 = boardX + boardSize * tStart;
-      const x1 = boardX + boardSize * tEnd;
-      const w = x1 - x0;
-      const baseY = rimY + 0.9;
-
-      const traceTop = (yOff) => {
-        ctx.beginPath();
-        ctx.moveTo(x0, baseY + yOff);
-        ctx.bezierCurveTo(
-          x0 + w * 0.14, rimY - h1 * 0.85 + yOff,
-          x0 + w * 0.32, rimY - h1 + yOff,
-          x0 + w * 0.50, rimY - Math.min(h1, h2) * 0.42 + yOff
-        );
-        ctx.bezierCurveTo(
-          x0 + w * 0.68, rimY - h2 + yOff,
-          x0 + w * 0.86, rimY - h2 * 0.78 + yOff,
-          x1, baseY + yOff
-        );
-        ctx.quadraticCurveTo(x0 + w * 0.5, rimY + dip + yOff, x0, baseY + yOff);
-        ctx.closePath();
-      };
-
-      traceTop(0.5);
-      ctx.save();
-      ctx.shadowColor = 'rgba(8, 16, 42, 0.36)';
-      ctx.shadowBlur = 2.5;
-      ctx.shadowOffsetY = 1.4;
-      ctx.fillStyle = '#cbe2ff';
-      ctx.fill();
-      ctx.restore();
-
-      traceTop(0);
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
+    // Continuous multi-hump snowbank anchored along the upper border ledge
+    const traceSnowBank = (yOff, bottomY) => {
+      const startY = rimY + bottomY + yOff;
+      ctx.beginPath();
+      ctx.moveTo(x0, startY);
+      // Hump 1 (left, ~8.5px) -> saddle (~2.8px)
+      ctx.bezierCurveTo(
+        x0 + span * 0.02, rimY - 5.2 + yOff,
+        x0 + span * 0.06, rimY - 8.6 + yOff,
+        x0 + span * 0.11, rimY - 7.8 + yOff
+      );
+      ctx.bezierCurveTo(
+        x0 + span * 0.14, rimY - 6.8 + yOff,
+        x0 + span * 0.15, rimY - 2.6 + yOff,
+        x0 + span * 0.18, rimY - 2.7 + yOff
+      );
+      // Hump 2 (mid-left, ~5.8px) -> saddle (~2.4px)
+      ctx.bezierCurveTo(
+        x0 + span * 0.21, rimY - 2.8 + yOff,
+        x0 + span * 0.23, rimY - 5.9 + yOff,
+        x0 + span * 0.26, rimY - 5.8 + yOff
+      );
+      ctx.bezierCurveTo(
+        x0 + span * 0.29, rimY - 5.7 + yOff,
+        x0 + span * 0.30, rimY - 2.3 + yOff,
+        x0 + span * 0.33, rimY - 2.4 + yOff
+      );
+      // Hump 3 (wide center-left mound, ~9.2px) -> saddle (~2.7px)
+      ctx.bezierCurveTo(
+        x0 + span * 0.37, rimY - 2.6 + yOff,
+        x0 + span * 0.39, rimY - 9.4 + yOff,
+        x0 + span * 0.44, rimY - 9.1 + yOff
+      );
+      ctx.bezierCurveTo(
+        x0 + span * 0.48, rimY - 8.8 + yOff,
+        x0 + span * 0.50, rimY - 2.7 + yOff,
+        x0 + span * 0.53, rimY - 2.6 + yOff
+      );
+      // Hump 4 (center-right small bump, ~5.3px) -> saddle (~2.4px)
+      ctx.bezierCurveTo(
+        x0 + span * 0.56, rimY - 2.5 + yOff,
+        x0 + span * 0.58, rimY - 5.4 + yOff,
+        x0 + span * 0.61, rimY - 5.2 + yOff
+      );
+      ctx.bezierCurveTo(
+        x0 + span * 0.64, rimY - 5.0 + yOff,
+        x0 + span * 0.65, rimY - 2.4 + yOff,
+        x0 + span * 0.68, rimY - 2.5 + yOff
+      );
+      // Hump 5 (mid-right tall bump, ~8.4px) -> saddle (~2.8px)
+      ctx.bezierCurveTo(
+        x0 + span * 0.72, rimY - 2.7 + yOff,
+        x0 + span * 0.74, rimY - 8.6 + yOff,
+        x0 + span * 0.78, rimY - 8.3 + yOff
+      );
+      ctx.bezierCurveTo(
+        x0 + span * 0.82, rimY - 8.0 + yOff,
+        x0 + span * 0.83, rimY - 2.8 + yOff,
+        x0 + span * 0.86, rimY - 2.8 + yOff
+      );
+      // Hump 6 (right shoulder, ~6.4px) -> tapers cleanly onto right corner
+      ctx.bezierCurveTo(
+        x0 + span * 0.89, rimY - 2.8 + yOff,
+        x0 + span * 0.91, rimY - 6.6 + yOff,
+        x0 + span * 0.95, rimY - 6.2 + yOff
+      );
+      ctx.bezierCurveTo(
+        x0 + span * 0.98, rimY - 5.8 + yOff,
+        x0 + span * 0.995, rimY - 2.2 + yOff,
+        x0 + span, startY
+      );
+      // Soft continuous underside resting onto the top frame rail
+      ctx.bezierCurveTo(
+        x0 + span * 0.78, rimY + bottomY + 0.7 + yOff,
+        x0 + span * 0.50, rimY + bottomY - 0.3 + yOff,
+        x0 + span * 0.22, rimY + bottomY + 0.7 + yOff
+      );
+      ctx.quadraticCurveTo(x0 + span * 0.10, rimY + bottomY + 0.5 + yOff, x0, startY);
+      ctx.closePath();
     };
 
-    // Uneven scattered puffs across the upper rim, separated by natural gaps
-    drawScatteredCluster(0.025, 0.185, 4.4, 3.0, 0.9);
-    drawScatteredCluster(0.245, 0.415, 3.2, 5.0, 1.0);
-    drawScatteredCluster(0.470, 0.555, 2.7, 2.2, 0.7);
-    drawScatteredCluster(0.625, 0.775, 4.6, 3.3, 0.9);
-    drawScatteredCluster(0.835, 0.975, 3.1, 4.2, 0.9);
+    // Icy-blue underside rim + soft contact shadow onto the board frame below
+    traceSnowBank(0.5, 1.4);
+    ctx.save();
+    ctx.shadowColor = 'rgba(8, 16, 42, 0.40)';
+    ctx.shadowBlur = 3;
+    ctx.shadowOffsetY = 1.6;
+    ctx.fillStyle = '#c7e0ff';
+    ctx.fill();
+    ctx.restore();
 
-    // Fine deterministic frost speckles sprinkled along the top rail and upper corners
+    // Pure white continuous snow crust on top
+    traceSnowBank(0, 0.2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+
+    // Fine frost dust speckles gently scattered near the humps
     const speckles = [
-      [0.012, 2.2, 1.1, 0.78], [0.065, -4.6, 0.9, 0.65], [0.140, 2.8, 1.0, 0.55],
-      [0.212, -0.4, 1.3, 0.85], [0.226, 1.8, 0.8, 0.55], [0.330, -5.5, 1.0, 0.60],
-      [0.440, 0.2, 1.2, 0.80], [0.456, 2.6, 0.85, 0.50], [0.582, -0.2, 1.35, 0.85],
-      [0.598, 2.1, 0.9, 0.60], [0.710, -5.0, 0.95, 0.62], [0.802, -0.3, 1.25, 0.82],
-      [0.816, 2.4, 0.85, 0.52], [0.915, -4.8, 0.95, 0.68], [0.986, 2.6, 1.1, 0.75]
+      [0.08, -10.5, 1.0, 0.68], [0.22, -7.2, 0.9, 0.58], [0.43, -11.4, 1.1, 0.72],
+      [0.62, -7.4, 0.9, 0.60], [0.78, -10.6, 1.05, 0.70], [0.94, -8.2, 0.95, 0.64]
     ];
     for (const [tx, dy, r, a] of speckles) {
       ctx.globalAlpha = a;
-      ctx.fillStyle = dy < 0 ? '#ffffff' : '#dceeff';
+      ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(boardX + boardSize * tx, rimY + dy, r, 0, Math.PI * 2);
+      ctx.arc(x0 + span * tx, rimY + dy, r, 0, Math.PI * 2);
       ctx.fill();
     }
 
