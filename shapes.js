@@ -498,12 +498,15 @@ function pickTopStepPlacements(grid, shape, maxSamples = 2) {
 function evaluateTrayAllPermutations(grid, tray, comboStreak = 0) {
   let bestFitness = -1;
   let bestLines = 0;
+  let solvableOrders = 0;
+  const allFitNow = tray.every((s) => getAllValidPlacements(grid, s).length > 0);
 
   for (let pIdx = 0; pIdx < TRAY_PERMUTATIONS.length; pIdx++) {
     const [i0, i1, i2] = TRAY_PERMUTATIONS[pIdx];
     const branches0 = pickTopStepPlacements(grid, tray[i0], 2);
     if (!branches0.length) continue;
 
+    let orderSolved = false;
     for (let b0 = 0; b0 < branches0.length; b0++) {
       const s0 = branches0[b0];
       const branches1 = pickTopStepPlacements(s0.grid, tray[i1], 2);
@@ -514,6 +517,7 @@ function evaluateTrayAllPermutations(grid, tray, comboStreak = 0) {
         const branches2 = pickTopStepPlacements(s1.grid, tray[i2], 1);
         if (!branches2.length) continue;
 
+        orderSolved = true;
         const s2 = branches2[0];
         const totalLines = s0.cleared + s1.cleared + s2.cleared;
         const fitness = computeBoardFitness(s2.grid, totalLines, comboStreak);
@@ -523,12 +527,15 @@ function evaluateTrayAllPermutations(grid, tray, comboStreak = 0) {
         }
       }
     }
+    if (orderSolved) solvableOrders++;
   }
 
   return {
     solvable: bestFitness !== -1,
     fitness: bestFitness,
-    linesCleared: bestLines
+    linesCleared: bestLines,
+    solvableOrders,
+    allFitNow
   };
 }
 
@@ -572,7 +579,7 @@ function computeSnugContactScore(grid, shape, startR, startC) {
  * (включая крупные 3x3, 2x3, 5-палки, Big L, без рваных диагоналей и зигзагов),
  * которые плотно ложатся в контур поля и чисто сжигают 2+ линии.
  */
-function buildJackpotTray(grid) {
+function buildJackpotTray(grid, maxLarge = 1) {
   const cleanPool = SHAPES.filter(
     (s) => !s.isRescueOnly && !AESTHETIC_EXCLUDE_PREFIXES.some((p) => s.id.startsWith(p))
   );
@@ -580,11 +587,13 @@ function buildJackpotTray(grid) {
   for (let attempt = 0; attempt < 2; attempt++) {
     let g = grid;
     const picked = [];
+    let largeCount = 0;
     let totalCleared = 0;
     let totalFitQuality = 0;
     for (let step = 0; step < 3; step++) {
       let top = null;
       for (const s of cleanPool) {
+        if (largeCount >= maxLarge && s.tier === 'large') continue;
         const placements = getAllValidPlacements(g, s);
         for (let pi = 0; pi < placements.length; pi++) {
           const p = placements[pi];
@@ -623,6 +632,7 @@ function buildJackpotTray(grid) {
       }
       if (!top) break;
       picked.push(top.s);
+      if (top.s.tier === 'large') largeCount++;
       totalCleared += top.sim.cleared;
       totalFitQuality += top.contacts;
       g = top.sim.grid;
@@ -673,19 +683,22 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
       if (s.tier === 'large') w *= (0.18 + tension * 0.35);
       if (s.tier === 'small') w *= (1.95 - tension * 0.55);
     } else if (fillRatio < 0.52) {
-      // Open board: big, satisfying shapes dominate below record
-      const boostScale = 1.0 - tension * 0.40;
-      if (s.tier === 'large') w *= (1.0 + 0.90 * boostScale);
-      if (s.id === 'sq3') w *= (1.0 + 1.45 * boostScale);
-      else if (s.id === 'rect_2x3' || s.id === 'rect_3x2') w *= (1.0 + 1.15 * boostScale);
+      // Open board: balanced mix favoring clean shapes without over-flooding 3x3s
+      const boostScale = 1.0 - tension * 0.45;
+      if (s.tier === 'large') w *= (1.0 + 0.35 * boostScale);
+      if (s.id === 'sq3') w *= (1.0 + 0.25 * boostScale);
+      else if (s.id === 'rect_2x3' || s.id === 'rect_3x2') w *= (1.0 + 0.20 * boostScale);
       if (s.id.startsWith('h4') || s.id.startsWith('v4') || s.id.startsWith('h5') || s.id.startsWith('v5') || s.id === 'sq2') {
-        w *= (1.0 + 0.5 * boostScale);
+        w *= (1.0 + 0.35 * boostScale);
       }
     }
 
     // Gradual increase in awkward/angular pieces past record (softer than sudden flood)
     if (isAwkward) {
       w *= (tension === 0 ? 0.25 : 0.45 + tension * 1.15);
+    }
+    if (movesCount < 30 && tension === 0 && (s.id.startsWith('l_') || s.id.startsWith('t_'))) {
+      w *= 0.65;
     }
     if (tension > 0.2 && (s.id.startsWith('bigL_') || s.id.startsWith('l_') || s.id.startsWith('t_'))) {
       w *= (1.0 + tension * 0.60);
@@ -725,6 +738,31 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
   let bestCandidate = null;
   let bestScore = -1;
 
+  const isAngular = (s) =>
+    s.id.startsWith('l_') ||
+    s.id.startsWith('t_') ||
+    s.id.startsWith('bigL_') ||
+    s.id.startsWith('z_') ||
+    s.id.startsWith('s_') ||
+    s.id.startsWith('diag');
+  const maxLargePerHand = isEarlyShield
+    ? (fillRatio >= 0.375 ? 0 : 1)
+    : (!isEarlyShield && tension > 0.50 && fillRatio < 0.45 ? 2 : 1);
+  const isTrayFairForPhase = (cand) => {
+    const largeCnt = cand.filter((s) => s.tier === 'large').length;
+    if (largeCnt > maxLargePerHand) return false;
+    const check = evaluateTrayAllPermutations(grid, cand, comboStreak);
+    if (!check.solvable) return false;
+    if (isEarlyShield) {
+      if (cand.filter(isAngular).length > 1) return false;
+      return check.allFitNow && check.solvableOrders >= 5;
+    }
+    if (fillRatio >= 0.42 && tension < 0.45) {
+      return check.solvableOrders >= 2;
+    }
+    return true;
+  };
+
   let isJackpot = false;
   const traysSinceJackpot = meta.traysSinceJackpot ?? 0;
   let jackpotChance = 0;
@@ -733,8 +771,8 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
   if (fillRatio >= 0.55) jackpotChance = Math.max(jackpotChance, 0.42);
   jackpotChance *= (1 - tension * 0.55);
   if (Math.random() < jackpotChance) {
-    const jp = buildJackpotTray(grid);
-    if (jp && jp.totalCleared >= 2) {
+    const jp = buildJackpotTray(grid, maxLargePerHand);
+    if (jp && jp.totalCleared >= 2 && isTrayFairForPhase(jp.shapes)) {
       bestCandidate = jp.shapes.slice();
       isJackpot = true;
     }
@@ -772,6 +810,9 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
     }
 
     if (primaryObj) {
+      let assistLargeCount = primaryObj.shape.tier === 'large' ? 1 : 0;
+      const allowAssistShape = (s) => !(assistLargeCount >= maxLargePerHand && s.tier === 'large');
+
       const slotIdx = Math.floor(Math.random() * availableSlots.length);
       const primarySlot = availableSlots.splice(slotIdx, 1)[0];
       candidate[primarySlot] = primaryObj.shape;
@@ -783,8 +824,8 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
       const secondSlotIdx = Math.floor(Math.random() * availableSlots.length);
       const secondSlot = availableSlots.splice(secondSlotIdx, 1)[0];
 
-      const nextClearers = findKeyClearingShapes(simGrid);
-      const nextHoleFillers = findHoleFillingShapes(simGrid);
+      const nextClearers = findKeyClearingShapes(simGrid).filter((c) => allowAssistShape(c.shape));
+      const nextHoleFillers = findHoleFillingShapes(simGrid).filter((h) => allowAssistShape(h.shape));
 
       let secondObj = null;
       const superComboChainPenalty = comboStreak >= 7 ? Math.min(0.40, (comboStreak - 6) * 0.06) : 0;
@@ -797,7 +838,9 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
       } else if (nextHoleFillers.length > 0 && Math.random() < 0.80) {
         secondObj = pickWeightedItem(nextHoleFillers);
       } else if (holeFillingShapes.length > 0 && Math.random() < 0.65) {
-        const fittingFillers = holeFillingShapes.filter((h) => getAllValidPlacements(simGrid, h.shape).length > 0);
+        const fittingFillers = holeFillingShapes.filter(
+          (h) => allowAssistShape(h.shape) && getAllValidPlacements(simGrid, h.shape).length > 0
+        );
         if (fittingFillers.length > 0) {
           const picked = fittingFillers[Math.floor(Math.random() * fittingFillers.length)];
           const pl = getAllValidPlacements(simGrid, picked.shape)[0];
@@ -806,8 +849,13 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
       }
 
       if (!secondObj) {
-        const fitting = weightedPool.filter((s) => getAllValidPlacements(simGrid, s).length > 0);
-        const picked = fitting.length > 0 ? pickWeightedShape(fitting) : pickWeightedShape(weightedPool);
+        const fitting = weightedPool.filter(
+          (s) => allowAssistShape(s) && getAllValidPlacements(simGrid, s).length > 0
+        );
+        const nonLargeFallback = weightedPool.filter((s) => s.tier !== 'large');
+        const picked = fitting.length > 0
+          ? pickWeightedShape(fitting)
+          : pickWeightedShape(nonLargeFallback.length > 0 ? nonLargeFallback : weightedPool);
         const placements = getAllValidPlacements(simGrid, picked);
         secondObj = {
           shape: picked,
@@ -815,6 +863,7 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
         };
       }
       candidate[secondSlot] = secondObj.shape;
+      if (secondObj.shape.tier === 'large') assistLargeCount++;
 
       // Simulate Slot 2 accurately using its planned placement
       let finalSimGrid = simGrid;
@@ -831,7 +880,9 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
         : Math.max(0.24, 0.55 - tension * 0.24);
 
       const safeThirdFilter = (s) => {
+        if (assistLargeCount >= maxLargePerHand && s.tier === 'large') return false;
         if (getAllValidPlacements(finalSimGrid, s).length === 0) return false;
+        if (isEarlyShield && getAllValidPlacements(grid, s).length === 0) return false;
         // During Early-Game Shield, ensure Slot 3 also fits smoothly without rigid sequencing trap
         if (isEarlyShield && s.tier === 'large' && getAllValidPlacements(simGrid, s).length === 0) {
           return false;
@@ -848,21 +899,23 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
         candidate[thirdSlot] = pickWeightedItem(validThirdFillers).shape;
       } else {
         const fitting = weightedPool.filter(safeThirdFilter);
-        const fallback = weightedPool.filter((s) => getAllValidPlacements(finalSimGrid, s).length > 0);
+        const fallback = weightedPool.filter(
+          (s) => allowAssistShape(s) && getAllValidPlacements(finalSimGrid, s).length > 0
+        );
         if (fitting.length > 0) {
           candidate[thirdSlot] = pickWeightedShape(fitting);
         } else if (fallback.length > 0) {
           candidate[thirdSlot] = pickWeightedShape(fallback);
         } else {
-          candidate[thirdSlot] = pickWeightedShape(weightedPool);
+          const safePool = weightedPool.filter(allowAssistShape);
+          candidate[thirdSlot] = pickWeightedShape(safePool.length > 0 ? safePool : weightedPool);
         }
       }
 
       if (candidate.every(Boolean)) {
-        // Verify full 3-piece solvability during Early Shield or dense boards so a single bad ordering doesn't brick
-        if (isEarlyShield || fillRatio >= 0.45) {
-          const check = evaluateTrayAllPermutations(grid, candidate, comboStreak);
-          if (check.solvable) {
+        // Verify full 3-piece solvability & order forgiveness during Early Shield or moderately filled boards
+        if (isEarlyShield || fillRatio >= 0.42) {
+          if (isTrayFairForPhase(candidate)) {
             bestCandidate = candidate;
           }
         } else {
@@ -874,31 +927,47 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
 
   if (!bestCandidate) {
     // 6-Permutation Lookahead Pool (checks ALL 6 move orderings A-B-C..C-B-A)
-    const poolSize = ddaMode === 'EASY' ? 14 : 18;
-    const maxLargePerHand = tension > 0.50 ? 2 : 1;
+    const poolSize = ddaMode === 'EASY' ? 20 : 18;
     const evaluatedCandidates = [];
     let solvableCount = 0;
 
     for (let attempt = 0; attempt < poolSize; attempt++) {
       const cand = [];
       let largeCount = 0;
+      let angularCount = 0;
 
       for (let i = 0; i < 3; i++) {
-        let pool = weightedPool;
-        if (largeCount >= maxLargePerHand) {
-          pool = weightedPool.filter((s) => s.tier !== 'large');
-        }
+        let pool = weightedPool.filter((s) => {
+          if (largeCount >= maxLargePerHand && s.tier === 'large') return false;
+          if (isEarlyShield && angularCount >= 1 && isAngular(s)) return false;
+          return true;
+        });
+        if (!pool.length) pool = weightedPool;
         const picked = pickWeightedShape(pool);
         if (picked.tier === 'large') largeCount++;
+        if (isAngular(picked)) angularCount++;
         cand.push(picked);
       }
 
       const evalRes = evaluateTrayAllPermutations(grid, cand, comboStreak);
-      evaluatedCandidates.push({ tray: cand, fitness: evalRes.fitness, solvable: evalRes.solvable });
+      evaluatedCandidates.push({
+        tray: cand,
+        fitness: evalRes.fitness,
+        solvable: evalRes.solvable,
+        solvableOrders: evalRes.solvableOrders,
+        allFitNow: evalRes.allFitNow,
+        linesCleared: evalRes.linesCleared
+      });
       if (evalRes.solvable) solvableCount++;
 
       // Fast-path exit in EASY if we found a healthy clean sequence
-      if (ddaMode === 'EASY' && evalRes.solvable && (evalRes.linesCleared >= 1 || evalRes.fitness >= 260) && attempt >= 4) {
+      if (
+        ddaMode === 'EASY' &&
+        evalRes.solvable &&
+        (!isEarlyShield || (evalRes.allFitNow && evalRes.solvableOrders >= 5 && cand.filter(isAngular).length <= 1)) &&
+        (evalRes.linesCleared >= 1 || evalRes.fitness >= 260) &&
+        attempt >= 4
+      ) {
         break;
       }
       // Fast-path exit in HARD once we have enough diverse solvable puzzles
@@ -921,9 +990,57 @@ function generateSmartTray(grid, palette, score = 0, comboStreak = 0, meta = {})
         bestCandidate = evaluatedCandidates[0].tray;
       }
     } else {
-      // EASY mode: Sort descending by Board Fitness Score (keep board clean, connected & combo-ready!)
-      evaluatedCandidates.sort((a, b) => b.fitness - a.fitness);
-      bestCandidate = evaluatedCandidates[0].tray;
+      // EASY mode: Sort preferring order-forgiving trays during Early Shield, then Board Fitness Score
+      evaluatedCandidates.sort((a, b) => {
+        if (isEarlyShield) {
+          const aFair = a.solvable && a.allFitNow && a.solvableOrders >= 5 && a.tray.filter(isAngular).length <= 1 ? 1 : 0;
+          const bFair = b.solvable && b.allFitNow && b.solvableOrders >= 5 && b.tray.filter(isAngular).length <= 1 ? 1 : 0;
+          if (aFair !== bFair) return bFair - aFair;
+          if (a.solvableOrders !== b.solvableOrders) return b.solvableOrders - a.solvableOrders;
+        }
+        return b.fitness - a.fitness;
+      });
+      bestCandidate = evaluatedCandidates[0] ? evaluatedCandidates[0].tray : null;
+    }
+
+    // Guaranteed comfortable fallback during Early Shield so players never brick unfairly on opening moves
+    if (isEarlyShield && (!bestCandidate || !isTrayFairForPhase(bestCandidate))) {
+      let comfortPool = weightedPool.filter(
+        (s) => s.tier !== 'large' && !isAngular(s) && getAllValidPlacements(grid, s).length > 0
+      );
+      if (comfortPool.length === 0) {
+        comfortPool = weightedPool.filter(
+          (s) => s.tier !== 'large' && getAllValidPlacements(grid, s).length > 0
+        );
+      }
+      if (comfortPool.length > 0) {
+        let bestComfort = null;
+        let bestComfortOrders = -1;
+        let bestComfortClears = -1;
+        let bestComfortFit = -1;
+        for (let k = 0; k < 12; k++) {
+          const cand = [
+            pickWeightedShape(comfortPool),
+            pickWeightedShape(comfortPool),
+            pickWeightedShape(comfortPool)
+          ];
+          const ev = evaluateTrayAllPermutations(grid, cand, comboStreak);
+          const clearBonus = ev.linesCleared >= 1 ? 1 : 0;
+          if (
+            !bestComfort ||
+            ev.solvableOrders > bestComfortOrders ||
+            (ev.solvableOrders === bestComfortOrders && clearBonus > bestComfortClears) ||
+            (ev.solvableOrders === bestComfortOrders && clearBonus === bestComfortClears && ev.fitness > bestComfortFit)
+          ) {
+            bestComfort = cand;
+            bestComfortOrders = ev.solvableOrders;
+            bestComfortClears = clearBonus;
+            bestComfortFit = ev.fitness;
+          }
+          if (ev.solvable && ev.allFitNow && ev.solvableOrders >= 5 && ev.linesCleared >= 1) break;
+        }
+        if (bestComfort) bestCandidate = bestComfort;
+      }
     }
   }
 
@@ -1198,12 +1315,13 @@ function generateStartingBoard(paletteLen = 6) {
  */
 function generateOpeningHand(grid, palette) {
   const giantIds = ['sq3', 'rect_2x3', 'rect_3x2', 'h5', 'v5', 'bigL_tl', 'bigL_tr', 'bigL_bl', 'bigL_br', 'h4', 'v4', 'sq2'];
-  const giantPool = SHAPES.filter((s) => giantIds.includes(s.id));
+  const flexIds = ['h4', 'v4', 'sq2', 'h3', 'v3', 'c3_tl', 'c3_tr', 'c3_bl', 'c3_br', 'l_1', 'l_2', 'l_3', 'l_4', 'l_5', 'l_6', 'l_7', 'l_8', 't_up', 't_down', 't_left', 't_right', 'h2', 'v2'];
+  const flexPool = SHAPES.filter((s) => flexIds.includes(s.id));
 
   let bestSequence = null;
   let bestScore = -1;
 
-  // Step 1: Prefer Giant Keys from keyClearingShapes
+  // Step 1: Pick 1 satisfying Key Clearer (can be large) to kick off Combo x1
   const allClearers1 = findKeyClearingShapes(grid);
   const giantClearers1 = allClearers1.filter((k) => giantIds.includes(k.shape.id));
   const pool1 = giantClearers1.length > 0 ? giantClearers1 : allClearers1;
@@ -1211,65 +1329,68 @@ function generateOpeningHand(grid, palette) {
   for (let attempt = 0; attempt < 60; attempt++) {
     if (!pool1.length) break;
 
-    // Rank heavily by multi-line blast + size of the Giant Key!
     const p1Obj = pool1[Math.floor(Math.random() * pool1.length)];
+    let largeCount = p1Obj.shape.tier === 'large' ? 1 : 0;
     const sim1 = simulatePlacement(grid, p1Obj.shape, p1Obj.placement.r, p1Obj.placement.c);
 
-    // Step 2: Try to find another large piece clearing or fitting nicely on sim1.grid
-    const allClearers2 = findKeyClearingShapes(sim1.grid);
-    const giantClearers2 = allClearers2.filter((k) => giantIds.includes(k.shape.id));
+    // Step 2: Pick a flexible line-clearer or smooth small/medium piece (respecting max 1 large per hand)
+    const allowPiece = (s) => !(largeCount >= 1 && s.tier === 'large');
+    const allClearers2 = findKeyClearingShapes(sim1.grid).filter((k) => allowPiece(k.shape));
+    const flexClearers2 = allClearers2.filter((k) => flexIds.includes(k.shape.id));
     let p2Obj = null;
     let sim2 = null;
 
-    if (giantClearers2.length > 0) {
-      p2Obj = giantClearers2[Math.floor(Math.random() * giantClearers2.length)];
+    if (flexClearers2.length > 0) {
+      p2Obj = flexClearers2[Math.floor(Math.random() * flexClearers2.length)];
       sim2 = simulatePlacement(sim1.grid, p2Obj.shape, p2Obj.placement.r, p2Obj.placement.c);
     } else if (allClearers2.length > 0) {
       p2Obj = allClearers2[Math.floor(Math.random() * allClearers2.length)];
       sim2 = simulatePlacement(sim1.grid, p2Obj.shape, p2Obj.placement.r, p2Obj.placement.c);
     } else {
-      const fittingLarge2 = giantPool.filter((s) => getAllValidPlacements(sim1.grid, s).length > 0);
-      const pool2 = fittingLarge2.length > 0
-        ? fittingLarge2
-        : SHAPES.filter((s) => !s.isRescueOnly && getAllValidPlacements(sim1.grid, s).length > 0);
+      const fittingFlex2 = flexPool.filter((s) => getAllValidPlacements(sim1.grid, s).length > 0);
+      const pool2 = fittingFlex2.length > 0
+        ? fittingFlex2
+        : SHAPES.filter((s) => !s.isRescueOnly && allowPiece(s) && getAllValidPlacements(sim1.grid, s).length > 0);
       if (!pool2.length) continue;
       const shp = pickWeightedShape(pool2);
       const pl = getAllValidPlacements(sim1.grid, shp)[0];
       p2Obj = { shape: shp, placement: pl, cleared: 0 };
       sim2 = simulatePlacement(sim1.grid, shp, pl.r, pl.c);
     }
+    if (p2Obj.shape.tier === 'large') largeCount++;
 
-    // Step 3: Pick piece 3 (prioritize giant shapes that clear lines or fit safely!)
-    const allClearers3 = findKeyClearingShapes(sim2.grid);
-    const giantClearers3 = allClearers3.filter((k) => giantIds.includes(k.shape.id));
+    // Step 3: Pick piece 3 (prefer flexible clearer/medium piece, max 1 large total)
+    const allowThird = (s) => !(largeCount >= 1 && s.tier === 'large');
+    const allClearers3 = findKeyClearingShapes(sim2.grid).filter((k) => allowThird(k.shape));
+    const flexClearers3 = allClearers3.filter((k) => flexIds.includes(k.shape.id));
     let p3Obj = null;
 
-    if (giantClearers3.length > 0) {
-      p3Obj = giantClearers3[Math.floor(Math.random() * giantClearers3.length)];
+    if (flexClearers3.length > 0) {
+      p3Obj = flexClearers3[Math.floor(Math.random() * flexClearers3.length)];
     } else if (allClearers3.length > 0) {
       p3Obj = allClearers3[Math.floor(Math.random() * allClearers3.length)];
     } else {
-      const fittingLarge3 = giantPool.filter((s) => getAllValidPlacements(sim2.grid, s).length > 0);
-      const pool3 = fittingLarge3.length > 0
-        ? fittingLarge3
-        : SHAPES.filter((s) => !s.isRescueOnly && getAllValidPlacements(sim2.grid, s).length > 0);
+      const fittingFlex3 = flexPool.filter((s) => getAllValidPlacements(sim2.grid, s).length > 0);
+      const pool3 = fittingFlex3.length > 0
+        ? fittingFlex3
+        : SHAPES.filter((s) => !s.isRescueOnly && allowThird(s) && getAllValidPlacements(sim2.grid, s).length > 0);
       if (!pool3.length) continue;
       p3Obj = { shape: pickWeightedShape(pool3), cleared: 0 };
     }
 
     const hand = [p1Obj.shape, p2Obj.shape, p3Obj.shape];
-    let score = (p1Obj.cleared || 1) * 60 + p1Obj.shape.blockCount * 10;
+    if (hand.filter((s) => s.tier === 'large').length > 1) continue;
+
+    const ev = evaluateTrayAllPermutations(grid, hand, 0);
+    if (!ev.solvable || !ev.allFitNow || ev.solvableOrders < 4) continue;
+
+    let score = (p1Obj.cleared || 1) * 60 + p1Obj.shape.blockCount * 10 + ev.solvableOrders * 35;
     if (p2Obj.cleared > 0) score += 120 + p2Obj.cleared * 40;
     if (p3Obj && p3Obj.cleared > 0) score += 180 + p3Obj.cleared * 50;
 
-    // Massive reward for authentic heavy starter pieces (3x3, rectangles, 1x5, Big-L)!
-    for (const s of hand) {
-      if (giantIds.includes(s.id)) score += 35;
-      if (s.id === 'sq3' || s.id.startsWith('rect_') || s.id === 'h5' || s.id === 'v5') score += 25;
-    }
-
+    if (p1Obj.shape.tier === 'large') score += 45;
     const distinctIds = new Set(hand.map((s) => s.id));
-    score += distinctIds.size * 15;
+    score += distinctIds.size * 20;
 
     if (score > bestScore) {
       bestScore = score;
@@ -1280,7 +1401,7 @@ function generateOpeningHand(grid, palette) {
       p1Obj.shape.blockCount >= 4 &&
       p2Obj.cleared > 0 &&
       p3Obj && p3Obj.cleared > 0 &&
-      hand.every((s) => giantIds.includes(s.id))
+      ev.solvableOrders >= 5
     ) {
       break;
     }
