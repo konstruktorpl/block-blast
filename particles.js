@@ -47,6 +47,46 @@ class FXManager {
       duration: 0.22,
       spawnedDebris: false
     });
+    if (typeof window !== 'undefined' && window.isHolidaySeason && window.isHolidaySeason() && Math.random() < 0.25) {
+      this.particles.push({
+        x: cx + (Math.random() - 0.5) * cellSize * 0.6,
+        y: cy + (Math.random() - 0.5) * cellSize * 0.4,
+        vx: (Math.random() - 0.5) * cellSize * 0.9,
+        vy: -cellSize * (0.4 + Math.random() * 0.7),
+        gravity: cellSize * 1.4,
+        size: 6 + Math.random() * 5,
+        rotation: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 3.5,
+        color: '#ffffff',
+        glow: '#bae6fd',
+        age: 0,
+        life: 0.75 + Math.random() * 0.35,
+        shape: 'snowflake'
+      });
+    }
+  }
+
+  spawnGiftBurst(cx, cy, cellSize) {
+    for (let i = 0; i < 8; i++) {
+      const angle = (Math.PI * 2 * i) / 8 + (Math.random() - 0.5) * 0.35;
+      const speed = cellSize * (1.5 + Math.random() * 1.8);
+      const isStar = i % 2 === 0;
+      this.particles.push({
+        x: cx + (Math.random() - 0.5) * cellSize * 0.25,
+        y: cy + (Math.random() - 0.5) * cellSize * 0.25,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed - cellSize * 0.55,
+        gravity: cellSize * 1.6,
+        size: isStar ? (7 + Math.random() * 5) : (8 + Math.random() * 5),
+        rotation: Math.random() * Math.PI * 2,
+        vRot: (Math.random() - 0.5) * 5,
+        color: isStar ? '#ffe066' : '#ffffff',
+        glow: isStar ? '#f59f00' : '#a5f3fc',
+        age: 0,
+        life: 0.7 + Math.random() * 0.3,
+        shape: isStar ? 'star' : 'snowflake'
+      });
+    }
   }
 
   spawnHeartSparkle(cx, cy, cellSize, colorObj) {
@@ -552,6 +592,30 @@ class FXManager {
         ctx.beginPath();
         ctx.arc(-s * 0.2, -s * 0.2, s * 0.15, 0, Math.PI * 2);
         ctx.fill();
+      } else if (p.shape === 'snowflake') {
+        const r = s * 0.58;
+        const arm = r * 0.62;
+        const branch = r * 0.26;
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = Math.max(1, s * 0.11);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (k * Math.PI) / 3;
+          const ca = Math.cos(a);
+          const sa = Math.sin(a);
+          ctx.moveTo(0, 0);
+          ctx.lineTo(ca * r, sa * r);
+          const bx1 = ca * arm + Math.cos(a + 0.72) * branch;
+          const by1 = sa * arm + Math.sin(a + 0.72) * branch;
+          const bx2 = ca * arm + Math.cos(a - 0.72) * branch;
+          const by2 = sa * arm + Math.sin(a - 0.72) * branch;
+          ctx.moveTo(ca * arm, sa * arm);
+          ctx.lineTo(bx1, by1);
+          ctx.moveTo(ca * arm, sa * arm);
+          ctx.lineTo(bx2, by2);
+        }
+        ctx.stroke();
       } else if (p.shape === 'auraSpark') {
         ctx.beginPath();
         ctx.arc(0, 0, s * 0.55, 0, Math.PI * 2);

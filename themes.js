@@ -460,7 +460,8 @@ function drawStyledBlock(ctx, x, y, size, color, themeId = 'classic', opts = {})
   const {
     alpha = 1,
     pulse = 0,
-    isGhost = false
+    isGhost = false,
+    isGift = false
   } = opts;
 
   const theme = THEMES[themeId] || THEMES.classic;
@@ -646,6 +647,51 @@ function drawStyledBlock(ctx, x, y, size, color, themeId = 'classic', opts = {})
     ctx.restore();
   }
 
+  if (isGift && !isGhost && bs >= 14) {
+    const giftRadius = theme.styleType === 'bevel3d' ? Math.max(1, bs * 0.05) : radius;
+    ctx.save();
+    roundRectPath(ctx, bx, by, bs, bs, giftRadius);
+    ctx.clip();
+
+    const rw = Math.max(2.5, bs * 0.16);
+    const cx = bx + bs * 0.5;
+    const cy = by + bs * 0.5;
+    ctx.fillStyle = 'rgba(255, 240, 175, 0.88)';
+    ctx.strokeStyle = 'rgba(180, 105, 10, 0.35)';
+    ctx.lineWidth = 1;
+
+    ctx.fillRect(cx - rw * 0.5, by, rw, bs);
+    ctx.strokeRect(cx - rw * 0.5 + 0.5, by, rw - 1, bs);
+
+    ctx.fillRect(bx, cy - rw * 0.5, bs, rw);
+    ctx.strokeRect(bx, cy - rw * 0.5 + 0.5, bs, rw - 1);
+
+    const loopRx = Math.max(2.2, bs * 0.14);
+    const loopRy = Math.max(1.4, bs * 0.075);
+    const loopOffset = loopRx * 0.72;
+    ctx.fillStyle = '#ffe066';
+    ctx.strokeStyle = 'rgba(180, 105, 10, 0.45)';
+    ctx.lineWidth = Math.max(0.8, bs * 0.025);
+
+    for (const dir of [-1, 1]) {
+      ctx.save();
+      ctx.translate(cx + dir * loopOffset, cy - loopRy * 0.25);
+      ctx.rotate(dir * -0.49); // ±28 deg bow loops
+      ctx.beginPath();
+      ctx.ellipse(0, 0, loopRx, loopRy, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, Math.max(1.8, bs * 0.08), 0, Math.PI * 2);
+    ctx.fillStyle = '#ffd43b';
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   if (pulse > 0) {
     roundRectPath(ctx, bx, by, bs, bs, theme.styleType === 'bevel3d' ? 2 : radius);
     ctx.fillStyle = `rgba(255, 255, 255, ${0.12 + pulse * 0.18})`;
@@ -655,7 +701,22 @@ function drawStyledBlock(ctx, x, y, size, color, themeId = 'classic', opts = {})
   ctx.restore();
 }
 
+/**
+ * Automatically enables the New Year / winter holiday theme from Dec 1 through Jan 31
+ * (and cleanly reverts to normal starting Feb 1). Supports ?holiday=1 / ?holiday=0 for testing.
+ */
+function isHolidaySeason(date = new Date()) {
+  try {
+    const qs = typeof window !== 'undefined' && window.location ? window.location.search : '';
+    if (/[?&]holiday=1\b/.test(qs)) return true;
+    if (/[?&]holiday=0\b/.test(qs)) return false;
+  } catch (e) {}
+  const m = date.getMonth(); // 11 = Dec, 0 = Jan -> active Dec 1 .. Jan 31
+  return m === 11 || m === 0;
+}
+
 window.THEMES = THEMES;
+window.isHolidaySeason = isHolidaySeason;
 window.drawStyledBlock = drawStyledBlock;
 window.drawPieceShadow = drawPieceShadow;
 window.roundRectPath = roundRectPath;

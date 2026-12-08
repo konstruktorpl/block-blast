@@ -37,7 +37,13 @@ class BlockBlastGame {
     this.initialBestScore = this.bestScore;
 
     // Game State
+    this.isHoliday = Boolean(window.isHolidaySeason && window.isHolidaySeason());
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.toggle('holiday-season', this.isHoliday);
+    }
     this.grid = Array.from({ length: 8 }, () => Array(8).fill(null));
+    this.giftGrid = Array.from({ length: 8 }, () => Array(8).fill(false));
+    this.snowflakes = [];
     this.tray = [];
     this.score = 0;
     this.displayedScore = 0;
@@ -450,6 +456,145 @@ class BlockBlastGame {
     }
   }
 
+  /**
+   * Lazily initializes and advances soft ambient winter snowflakes behind the board.
+   */
+  updateSnowflakes(dt, width, height) {
+    if (!this.isHoliday || !width || !height) return;
+    const targetCount = 26;
+    if (!this.snowflakes || this.snowflakes.length !== targetCount) {
+      this.snowflakes = [];
+      for (let i = 0; i < targetCount; i++) {
+        this.snowflakes.push({
+          x: Math.random() * width,
+          y: Math.random() * height,
+          r: 1.4 + Math.random() * 2.4,
+          vy: 18 + Math.random() * 24,
+          swayPhase: Math.random() * Math.PI * 2,
+          swayAmp: 6 + Math.random() * 10,
+          alpha: 0.22 + Math.random() * 0.33,
+          crystal: i % 5 === 0
+        });
+      }
+    }
+    for (let i = 0; i < this.snowflakes.length; i++) {
+      const s = this.snowflakes[i];
+      s.y += s.vy * dt;
+      s.swayPhase += dt * 1.1;
+      if (s.y > height + 10) {
+        s.y = -10;
+        s.x = Math.random() * width;
+      }
+    }
+  }
+
+  /**
+   * Renders delicate snowflakes in the canvas background behind the board panel.
+   */
+  drawSnowflakes(ctx) {
+    if (!this.isHoliday || !this.snowflakes || this.snowflakes.length === 0) return;
+    ctx.save();
+    for (let i = 0; i < this.snowflakes.length; i++) {
+      const s = this.snowflakes[i];
+      const sx = s.x + Math.sin(s.swayPhase) * s.swayAmp;
+      ctx.globalAlpha = s.alpha;
+      if (s.crystal) {
+        const cr = s.r * 1.45;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let k = 0; k < 3; k++) {
+          const a = (k * Math.PI) / 3 + s.swayPhase * 0.25;
+          const dx = Math.cos(a) * cr;
+          const dy = Math.sin(a) * cr;
+          ctx.moveTo(sx - dx, s.y - dy);
+          ctx.lineTo(sx + dx, s.y + dy);
+        }
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(sx, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
+  /**
+   * Draws soft snow caps and a tiny holly twig on top corners of the 8x8 board within board bounds.
+   */
+  drawHolidayBoardDecor(ctx, now, boardX, boardY, boardSize) {
+    if (!this.isHoliday) return;
+    ctx.save();
+
+    // Left and right snowdrifts resting strictly along the top border edge (max 5px tall)
+    const drawSnowCap = (xStart, width, heightPeak) => {
+      ctx.beginPath();
+      ctx.moveTo(xStart, boardY + 1.5);
+      ctx.bezierCurveTo(
+        xStart + width * 0.18,
+        boardY - heightPeak,
+        xStart + width * 0.48,
+        boardY - heightPeak * 0.85,
+        xStart + width * 0.68,
+        boardY - heightPeak * 0.45
+      );
+      ctx.bezierCurveTo(
+        xStart + width * 0.84,
+        boardY - heightPeak * 0.72,
+        xStart + width * 0.96,
+        boardY - heightPeak * 0.2,
+        xStart + width,
+        boardY + 1.5
+      );
+      ctx.closePath();
+      const grad = ctx.createLinearGradient(xStart, boardY - heightPeak, xStart, boardY + 2);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(1, '#dbeafe');
+      ctx.fillStyle = grad;
+      ctx.shadowColor = 'rgba(15, 23, 42, 0.25)';
+      ctx.shadowBlur = 3;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    };
+
+    drawSnowCap(boardX + 6, Math.min(72, boardSize * 0.22), 5.2);
+    drawSnowCap(boardX + boardSize - Math.min(82, boardSize * 0.25) - 6, Math.min(76, boardSize * 0.23), 5.0);
+
+    // Small holly twig on the top-right shoulder
+    const hx = boardX + boardSize - 16;
+    const hy = boardY - 1.5;
+    for (const leaf of [
+      { ang: -0.45, len: 10, wid: 4.2, color: '#22c55e' },
+      { ang: -2.45, len: 9.5, wid: 4.0, color: '#16a34a' }
+    ]) {
+      ctx.save();
+      ctx.translate(hx, hy);
+      ctx.rotate(leaf.ang);
+      ctx.beginPath();
+      ctx.ellipse(leaf.len * 0.5, 0, leaf.len * 0.5, leaf.wid * 0.5, 0, 0, Math.PI * 2);
+      ctx.fillStyle = leaf.color;
+      ctx.strokeStyle = '#14532d';
+      ctx.lineWidth = 0.8;
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.fillStyle = '#ef4444';
+    ctx.strokeStyle = '#991b1b';
+    ctx.lineWidth = 0.7;
+    for (const [dx, dy] of [[0, -1], [-3, 1.2], [2.8, 1.3]]) {
+      ctx.beginPath();
+      ctx.arc(hx + dx, hy + dy, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
   isOnStartScreen() {
     const startScreen = document.getElementById('startScreen');
     return Boolean(startScreen && !startScreen.classList.contains('hidden'));
@@ -591,6 +736,7 @@ class BlockBlastGame {
 
   startNewGame(runIntro = false, animateTheme = false) {
     this.grid = Array.from({ length: 8 }, () => Array(8).fill(null));
+    this.giftGrid = Array.from({ length: 8 }, () => Array(8).fill(false));
     this.score = 0;
     this.displayedScore = 0;
     this.comboStreak = 0;
@@ -638,9 +784,10 @@ class BlockBlastGame {
   }
 
   startIntroAnimation(onComplete) {
-    // Guarantees heart on first run, then 60% chance so players regularly see varied heart styles
+    // During holiday season, show a festive pixel Christmas tree (55%) or classic heart/wave
     const sawHeart = localStorage.getItem('bb_saw_heart');
-    const isHeart = !sawHeart || Math.random() < 0.60;
+    const isHolidayTree = Boolean(this.isHoliday && Math.random() < 0.55);
+    const isHeart = isHolidayTree || !sawHeart || Math.random() < 0.60;
     localStorage.setItem('bb_saw_heart', '1');
 
     const palette = (this.theme && this.theme.palette) || window.THEMES.classic.palette;
@@ -668,7 +815,41 @@ class BlockBlastGame {
 
     const cells = [];
 
-    if (isHeart) {
+    if (isHolidayTree) {
+      const cGold = { base: '#f5b72e', top: '#fde68a', left: '#fcd34d', right: '#d97706', bottom: '#b45309', inner: '#f5b72e', glow: '#fef08a' };
+      const cPine = { base: '#22a858', top: '#6ee7b7', left: '#34d399', right: '#15803d', bottom: '#14532d', inner: '#22a858', glow: '#86efac' };
+      const cPineDeep = { base: '#15803d', top: '#4ade80', left: '#22c55e', right: '#166534', bottom: '#052e16', inner: '#15803d', glow: '#6ee7b7' };
+      const cRuby = { base: '#e11d48', top: '#fda4af', left: '#fb7185', right: '#be123c', bottom: '#881337', inner: '#e11d48', glow: '#fecdd3' };
+      const cCyan = { base: '#06b6d4', top: '#a5f3fc', left: '#22d3ee', right: '#0891b2', bottom: '#155e75', inner: '#06b6d4', glow: '#cffafe' };
+      const cBlueGift = { base: '#3b82f6', top: '#93c5fd', left: '#60a5fa', right: '#2563eb', bottom: '#1d4ed8', inner: '#3b82f6', glow: '#bfdbfe' };
+      const cWood = { base: '#92400e', top: '#d97706', left: '#b45309', right: '#78350f', bottom: '#451a03', inner: '#92400e', glow: '#f59e0b' };
+
+      const treePixels = [
+        { r: 0, c: 3, colorObj: cGold }, { r: 0, c: 4, colorObj: cGold },
+        { r: 1, c: 3, colorObj: cPine }, { r: 1, c: 4, colorObj: cPine },
+        { r: 2, c: 2, colorObj: cRuby }, { r: 2, c: 3, colorObj: cPineDeep }, { r: 2, c: 4, colorObj: cPine }, { r: 2, c: 5, colorObj: cGold },
+        { r: 3, c: 1, colorObj: cGold }, { r: 3, c: 2, colorObj: cPine }, { r: 3, c: 3, colorObj: cPine }, { r: 3, c: 4, colorObj: cCyan }, { r: 3, c: 5, colorObj: cPineDeep }, { r: 3, c: 6, colorObj: cPine },
+        { r: 4, c: 1, colorObj: cPineDeep }, { r: 4, c: 2, colorObj: cRuby }, { r: 4, c: 3, colorObj: cPine }, { r: 4, c: 4, colorObj: cPine }, { r: 4, c: 5, colorObj: cGold }, { r: 4, c: 6, colorObj: cPine },
+        { r: 5, c: 0, colorObj: cGold }, { r: 5, c: 1, colorObj: cPine }, { r: 5, c: 2, colorObj: cPineDeep }, { r: 5, c: 3, colorObj: cCyan }, { r: 5, c: 4, colorObj: cPine }, { r: 5, c: 5, colorObj: cPineDeep }, { r: 5, c: 6, colorObj: cPine }, { r: 5, c: 7, colorObj: cRuby },
+        { r: 6, c: 3, colorObj: cWood }, { r: 6, c: 4, colorObj: cWood },
+        { r: 7, c: 1, colorObj: cRuby, isGift: true },
+        { r: 7, c: 3, colorObj: cWood }, { r: 7, c: 4, colorObj: cWood },
+        { r: 7, c: 6, colorObj: cBlueGift, isGift: true }
+      ];
+
+      for (const tp of treePixels) {
+        const delay = (7 - tp.r) * 0.055 + Math.abs(tp.c - 3.5) * 0.035;
+        cells.push({
+          r: tp.r,
+          c: tp.c,
+          colorObj: tp.colorObj,
+          isGift: Boolean(tp.isGift),
+          delay,
+          scale: 0,
+          soundPlayed: false
+        });
+      }
+    } else if (isHeart) {
       // 8x8 Heart coordinates
       const heartCoords = [
         [1, 1], [1, 2], [1, 5], [1, 6],
@@ -847,8 +1028,16 @@ class BlockBlastGame {
         item.targetScale = 1;
         item.appearElapsed = -idx * 0.06;
         item.appearDuration = 0.34;
+        item.isGift = false;
       }
     });
+    if (this.isHoliday && Math.random() < 0.38) {
+      const candidates = this.tray.map((item, idx) => (item && !item.placed ? idx : -1)).filter((i) => i !== -1);
+      if (candidates.length > 0) {
+        const giftIdx = candidates[Math.floor(Math.random() * candidates.length)];
+        this.tray[giftIdx].isGift = true;
+      }
+    }
     if (this.tray.some((t) => t && t.shape && t.shape.id === 'dot1')) {
       this.movesSinceDot = 0;
     }
@@ -883,11 +1072,13 @@ class BlockBlastGame {
         postReviveMoves: this.postReviveMoves,
         initialBestScore: this.initialBestScore,
         movesSinceLastClear: this.movesSinceLastClear,
+        giftGrid: this.isHoliday ? this.giftGrid : undefined,
         tray: this.tray.map((t) => ({
           slotIndex: t.slotIndex,
           shapeId: t.shape.id,
           colorIndex: t.colorIndex,
-          placed: t.placed
+          placed: t.placed,
+          isGift: Boolean(t.isGift)
         }))
       };
       localStorage.setItem('bb_saved_state', JSON.stringify(state));
@@ -902,6 +1093,13 @@ class BlockBlastGame {
       if (!data || !Array.isArray(data.grid) || data.grid.length !== 8) return false;
 
       this.grid = data.grid;
+      if (this.isHoliday && Array.isArray(data.giftGrid) && data.giftGrid.length === 8) {
+        this.giftGrid = data.giftGrid.map((row) =>
+          Array.isArray(row) && row.length === 8 ? row.map((v) => Boolean(v)) : Array(8).fill(false)
+        );
+      } else {
+        this.giftGrid = Array.from({ length: 8 }, () => Array(8).fill(false));
+      }
       this.score = data.score || 0;
       this.displayedScore = this.score;
       this.comboStreak = data.comboStreak || 0;
@@ -920,6 +1118,7 @@ class BlockBlastGame {
           shape,
           colorIndex: t.colorIndex % this.theme.palette.length,
           placed: Boolean(t.placed),
+          isGift: Boolean(this.isHoliday && t.isGift),
           scale: 1,
           targetScale: 1,
           offsetX: 0,
@@ -1488,8 +1687,14 @@ class BlockBlastGame {
     const gridOriginY = boardY + boardPad;
 
     // Lock cells into the 8x8 board
+    const placedIsGift = Boolean(this.isHoliday && piece.isGift);
     for (const cell of shape.cells) {
-      this.grid[startR + cell.r][startC + cell.c] = colorIndex;
+      const gr = startR + cell.r;
+      const gc = startC + cell.c;
+      this.grid[gr][gc] = colorIndex;
+      if (this.giftGrid && this.giftGrid[gr]) {
+        this.giftGrid[gr][gc] = placedIsGift;
+      }
     }
     piece.placed = true;
     this.movesCount = (this.movesCount || 0) + 1;
@@ -1552,8 +1757,31 @@ class BlockBlastGame {
 
       // Clear cells & spawn staggered shatter FX (periodically cycles: numbers, cubes, lightning, fireworks, bubbles, stars)
       const clearedSet = new Set();
+      let clearedGifts = 0;
       const activeFXMode = this.fx.currentMode;
       this.fx.advanceClearMode();
+
+      const clearUniqueCell = (r, c, delay) => {
+        const key = `${r},${c}`;
+        if (clearedSet.has(key)) return;
+        clearedSet.add(key);
+        const cIdx = this.grid[r][c] ?? colorIndex;
+        const cObj = this.theme.palette[cIdx % this.theme.palette.length];
+        const cx = gridOriginX + (c + 0.5) * cellSize;
+        const cy = gridOriginY + (r + 0.5) * cellSize;
+        this.fx.spawnCellShatter(cx, cy, cellSize, cObj, delay);
+        if (this.isHoliday && this.giftGrid && this.giftGrid[r] && this.giftGrid[r][c]) {
+          clearedGifts++;
+          this.giftGrid[r][c] = false;
+          if (typeof this.fx.spawnGiftBurst === 'function') {
+            this.fx.spawnGiftBurst(cx, cy, cellSize);
+          }
+        }
+        if (activeFXMode === 'numbers') {
+          this.fx.spawnCellScore(cx, cy, 5 * Math.max(1, this.comboStreak), delay);
+        }
+        this.grid[r][c] = null;
+      };
 
       for (const r of fullRows) {
         this.fx.spawnLineBeam(
@@ -1573,20 +1801,7 @@ class BlockBlastGame {
           );
         }
         for (let c = 0; c < 8; c++) {
-          const key = `${r},${c}`;
-          if (!clearedSet.has(key)) {
-            clearedSet.add(key);
-            const cIdx = this.grid[r][c] ?? colorIndex;
-            const cObj = this.theme.palette[cIdx % this.theme.palette.length];
-            const cx = gridOriginX + (c + 0.5) * cellSize;
-            const cy = gridOriginY + (r + 0.5) * cellSize;
-            const delay = c * 0.016;
-            this.fx.spawnCellShatter(cx, cy, cellSize, cObj, delay);
-            if (activeFXMode === 'numbers') {
-              this.fx.spawnCellScore(cx, cy, 5 * Math.max(1, this.comboStreak), delay);
-            }
-            this.grid[r][c] = null;
-          }
+          clearUniqueCell(r, c, c * 0.016);
         }
       }
 
@@ -1608,20 +1823,7 @@ class BlockBlastGame {
           );
         }
         for (let r = 0; r < 8; r++) {
-          const key = `${r},${c}`;
-          if (!clearedSet.has(key)) {
-            clearedSet.add(key);
-            const cIdx = this.grid[r][c] ?? colorIndex;
-            const cObj = this.theme.palette[cIdx % this.theme.palette.length];
-            const cx = gridOriginX + (c + 0.5) * cellSize;
-            const cy = gridOriginY + (r + 0.5) * cellSize;
-            const delay = r * 0.016;
-            this.fx.spawnCellShatter(cx, cy, cellSize, cObj, delay);
-            if (activeFXMode === 'numbers') {
-              this.fx.spawnCellScore(cx, cy, 5 * Math.max(1, this.comboStreak), delay);
-            }
-            this.grid[r][c] = null;
-          }
+          clearUniqueCell(r, c, r * 0.016);
         }
       }
 
@@ -1639,7 +1841,8 @@ class BlockBlastGame {
         baseLineScore * effectiveCombo + (cappedStepBonus >= 2 ? (cappedStepBonus - 1) * 40 : 0)
       );
       const allClearBonus = isAllClear ? 500 : 0;
-      movePoints += comboBonus + allClearBonus;
+      const giftBonus = clearedGifts * 25;
+      movePoints += comboBonus + allClearBonus + giftBonus;
 
       // Quests tracking for line clears, destroyed blocks, combo, all clear
       if (window.questManager) {
@@ -1670,6 +1873,15 @@ class BlockBlastGame {
         '#ffd43b',
         totalLines >= 2 || this.comboStreak >= 2 ? 1.25 : 1.05
       );
+      if (giftBonus > 0) {
+        this.fx.spawnFloatingScore(
+          pieceCenterX,
+          pieceCenterY - cellSize * 0.9,
+          `ПОДАРОК +${giftBonus}`,
+          '#ffe066',
+          0.92
+        );
+      }
 
       // Authentic Block Blast Banner Callouts & Diamond Pop
       if (isAllClear) {
@@ -1900,6 +2112,9 @@ class BlockBlastGame {
           const delay = (dr + dc) * 0.025;
           this.fx.spawnCellShatter(cx, cy, cellSize, cObj, delay);
           this.grid[rr][cc] = null;
+          if (this.giftGrid && this.giftGrid[rr]) {
+            this.giftGrid[rr][cc] = false;
+          }
         }
       }
     }
@@ -1943,6 +2158,10 @@ class BlockBlastGame {
 
     if (this.boardFrameFlash > 0) {
       this.boardFrameFlash = Math.max(0, this.boardFrameFlash - dt * 2.2);
+    }
+
+    if (this.isHoliday && this.metrics) {
+      this.updateSnowflakes(dt, this.metrics.width, this.metrics.height);
     }
 
     const easeOutBack = (x, overshoot = 1.35) => {
@@ -2157,6 +2376,10 @@ class BlockBlastGame {
     const theme = this.theme;
     ctx.clearRect(0, 0, width, height);
 
+    if (this.isHoliday) {
+      this.drawSnowflakes(ctx);
+    }
+
     ctx.save();
 
     // Screen Shake offset
@@ -2193,6 +2416,10 @@ class BlockBlastGame {
       ctx.shadowBlur = 10 + flash * 12;
       ctx.stroke();
       ctx.restore();
+    }
+
+    if (this.isHoliday) {
+      this.drawHolidayBoardDecor(ctx, now, boardX, boardY, boardSize);
     }
 
     const gridOriginX = boardX + boardPad;
@@ -2254,7 +2481,8 @@ class BlockBlastGame {
 
         window.drawStyledBlock(ctx, cx, cy, cellSize, colorObj, this.themeId, {
           alpha: this.isGameOver ? 0.55 : 1,
-          pulse: willClear ? previewPulse : 0
+          pulse: willClear ? previewPulse : 0,
+          isGift: Boolean(this.isHoliday && this.giftGrid && this.giftGrid[r] && this.giftGrid[r][c])
         });
       }
     }
@@ -2279,7 +2507,8 @@ class BlockBlastGame {
         const bx = cx - s / 2;
         const by = cy - s / 2;
         window.drawStyledBlock(ctx, bx, by, s, cell.colorObj, this.themeId, {
-          alpha: Math.min(1, cell.scale * 1.15)
+          alpha: Math.min(1, cell.scale * 1.15),
+          isGift: Boolean(cell.isGift)
         });
       }
 
@@ -2339,7 +2568,7 @@ class BlockBlastGame {
           dCellSize,
           colorObj,
           this.themeId,
-          { alpha: 1.0 }
+          { alpha: 1.0, isGift: Boolean(this.isHoliday && item.isGift) }
         );
       }
     }
@@ -2372,7 +2601,7 @@ class BlockBlastGame {
           dSize,
           colorObj,
           this.themeId,
-          { alpha: 0.96 }
+          { alpha: 0.96, isGift: Boolean(this.isHoliday && this.drag.piece.isGift) }
         );
       }
     }
