@@ -575,84 +575,70 @@ class BlockBlastGame {
   }
 
   /**
-   * Draws grounded 3D snowdrifts resting directly on the upper rim and rounded shoulders of the 8x8 board.
+   * Draws a thin wavy snow frosting rim (3–5px tall) resting seamlessly across nearly the entire top edge of the 8x8 board.
    */
   drawHolidayBoardDecor(ctx, now, boardX, boardY, boardSize) {
     if (!this.isHoliday) return;
     ctx.save();
 
-    // Outer frame stroke sits around boardY - 2. Resting the snow bottom right across boardY - 2.6 .. boardY + 0.5
-    // covers the frame rail beneath it and adds a soft contact shadow onto the border ledge below.
     const rimY = boardY - 2;
+    const x0 = boardX + 3.5;
+    const span = boardSize - 7;
 
-    const drawGroundedDrift = (x0, w, peak, cornerSide) => {
-      const leftCorner = cornerSide === 'left';
-      const rightCorner = cornerSide === 'right';
-      const baseLeftY = leftCorner ? rimY + 4.2 : rimY + 0.8;
-      const baseRightY = rightCorner ? rimY + 4.2 : rimY + 0.8;
-
-      const traceTop = () => {
-        ctx.moveTo(x0, baseLeftY);
-        ctx.bezierCurveTo(
-          x0 + (leftCorner ? 1.5 : w * 0.14),
-          rimY - peak * (leftCorner ? 0.52 : 0.72),
-          x0 + w * 0.28,
-          rimY - peak,
-          x0 + w * 0.52,
-          rimY - peak * 0.72
-        );
-        ctx.bezierCurveTo(
-          x0 + w * 0.74,
-          rimY - peak * 0.92,
-          x0 + w - (rightCorner ? 1.5 : w * 0.12),
-          rimY - peak * (rightCorner ? 0.52 : 0.65),
-          x0 + w,
-          baseRightY
-        );
-      };
-
-      // Subtle icy-blue bottom edge + contact shadow resting onto the board border ledge
+    const traceSnowBand = (offsetY, baseDip) => {
+      const startY = rimY + 1.4 + offsetY;
       ctx.beginPath();
-      traceTop();
-      ctx.quadraticCurveTo(x0 + w * 0.5, rimY + 2.6, x0, baseLeftY);
-      ctx.closePath();
-      ctx.save();
-      ctx.shadowColor = 'rgba(8, 16, 42, 0.45)';
-      ctx.shadowBlur = 4;
-      ctx.shadowOffsetY = 2;
-      ctx.fillStyle = '#cbe2ff';
-      ctx.fill();
-      ctx.restore();
-
-      // Main crisp white snow mound settled on top
-      ctx.beginPath();
-      ctx.moveTo(x0 + 0.4, baseLeftY - 1.2);
+      ctx.moveTo(x0, startY);
+      // Gentle multi-crest wavy top silhouette (3.2–5.2px peak thickness above the top rail)
       ctx.bezierCurveTo(
-        x0 + (leftCorner ? 1.8 : w * 0.14),
-        rimY - peak * (leftCorner ? 0.52 : 0.72),
-        x0 + w * 0.28,
-        rimY - peak,
-        x0 + w * 0.52,
-        rimY - peak * 0.72
+        x0 + span * 0.04, rimY - 2.6 + offsetY,
+        x0 + span * 0.11, rimY - 4.8 + offsetY,
+        x0 + span * 0.19, rimY - 3.6 + offsetY
       );
       ctx.bezierCurveTo(
-        x0 + w * 0.74,
-        rimY - peak * 0.92,
-        x0 + w - (rightCorner ? 1.8 : w * 0.12),
-        rimY - peak * (rightCorner ? 0.52 : 0.65),
-        x0 + w - 0.4,
-        baseRightY - 1.2
+        x0 + span * 0.28, rimY - 2.2 + offsetY,
+        x0 + span * 0.36, rimY - 4.4 + offsetY,
+        x0 + span * 0.47, rimY - 3.9 + offsetY
       );
-      ctx.quadraticCurveTo(x0 + w * 0.5, rimY + 0.9, x0 + 0.4, baseLeftY - 1.2);
+      ctx.bezierCurveTo(
+        x0 + span * 0.58, rimY - 3.3 + offsetY,
+        x0 + span * 0.67, rimY - 5.0 + offsetY,
+        x0 + span * 0.78, rimY - 3.7 + offsetY
+      );
+      ctx.bezierCurveTo(
+        x0 + span * 0.87, rimY - 2.5 + offsetY,
+        x0 + span * 0.95, rimY - 4.0 + offsetY,
+        x0 + span, startY
+      );
+      // Soft wavy underside hugging the top border edge
+      ctx.bezierCurveTo(
+        x0 + span * 0.86, rimY + baseDip + 0.5,
+        x0 + span * 0.72, rimY + baseDip - 0.5,
+        x0 + span * 0.58, rimY + baseDip + 0.4
+      );
+      ctx.bezierCurveTo(
+        x0 + span * 0.42, rimY + baseDip + 0.8,
+        x0 + span * 0.26, rimY + baseDip - 0.3,
+        x0 + span * 0.12, rimY + baseDip + 0.5
+      );
+      ctx.quadraticCurveTo(x0 + span * 0.05, rimY + baseDip + 0.3, x0, startY);
       ctx.closePath();
-      ctx.fillStyle = '#ffffff';
-      ctx.fill();
     };
 
-    const leftW = Math.min(70, boardSize * 0.22);
-    const rightW = Math.min(64, boardSize * 0.20);
-    drawGroundedDrift(boardX - 1.5, leftW, 6.2, 'left');
-    drawGroundedDrift(boardX + boardSize + 1.5 - rightW, rightW, 5.8, 'right');
+    // Subtle icy underside + contact shadow resting onto the top frame rail
+    traceSnowBand(0.4, 1.3);
+    ctx.save();
+    ctx.shadowColor = 'rgba(8, 16, 42, 0.38)';
+    ctx.shadowBlur = 3;
+    ctx.shadowOffsetY = 1.5;
+    ctx.fillStyle = '#cbe2ff';
+    ctx.fill();
+    ctx.restore();
+
+    // Crisp pure-white top snow frosting
+    traceSnowBand(0, 0.2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
 
     ctx.restore();
   }

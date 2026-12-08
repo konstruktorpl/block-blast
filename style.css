@@ -285,8 +285,7 @@ body.holiday-season .holiday-snow-canvas {
 /* ---------- Holiday New Year Season (Dec 1 – Jan 31 via body.holiday-season) ---------- */
 .holiday-garland,
 .logo-santa-hat,
-.btn-snow-cap,
-.btn-snow-patch,
+.btn-snow-rim,
 .holiday-footer-snow {
   display: none;
 }
@@ -345,22 +344,18 @@ body.holiday-season .menu-btn {
   overflow: visible;
 }
 
-body.holiday-season .menu-btn .btn-snow-patch {
+body.holiday-season .menu-btn .btn-snow-rim {
   display: block;
   position: absolute;
-  top: -4px;
-  height: 15px;
+  top: -3.5px;
+  left: 0;
+  width: 100%;
+  height: 10px;
   max-width: none;
   pointer-events: none;
   z-index: 4;
-  filter: drop-shadow(0 2px 2px rgba(15, 35, 85, 0.22));
+  filter: drop-shadow(0 1.5px 1.5px rgba(15, 35, 85, 0.22));
 }
-
-body.holiday-season .menu-btn .btn-snow-patch.left     { left: -2px;  width: 82px; height: 15px; }
-body.holiday-season .menu-btn .btn-snow-patch.left-md  { left: -2px;  width: 64px; height: 14px; }
-body.holiday-season .menu-btn .btn-snow-patch.left-sm  { left: -2px;  width: 48px; height: 13px; }
-body.holiday-season .menu-btn .btn-snow-patch.right    { right: -2px; width: 56px; height: 13px; }
-body.holiday-season .menu-btn .btn-snow-patch.right-lg { right: -2px; width: 78px; height: 15px; }
 
 body.holiday-season .holiday-footer-snow {
   display: block;
