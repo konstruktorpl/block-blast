@@ -44,6 +44,10 @@ class BlockBlastGame {
     this.grid = Array.from({ length: 8 }, () => Array(8).fill(null));
     this.giftGrid = Array.from({ length: 8 }, () => Array(8).fill(false));
     this.snowflakes = [];
+    this.snowCanvas = this.isHoliday ? document.getElementById('holidaySnowCanvas') : null;
+    this.snowCtx = this.snowCanvas ? this.snowCanvas.getContext('2d') : null;
+    this.snowMetrics = null;
+    this.canvasRect = null;
     this.tray = [];
     this.score = 0;
     this.displayedScore = 0;
@@ -457,58 +461,107 @@ class BlockBlastGame {
   }
 
   /**
-   * Lazily initializes and advances soft ambient winter snowflakes behind the board.
+   * Lazily initializes and advances multi-layered winter snowflakes across the full viewport.
    */
-  updateSnowflakes(dt, width, height) {
-    if (!this.isHoliday || !width || !height) return;
-    const targetCount = 26;
+  updateSnowflakes(dt) {
+    if (!this.isHoliday) return;
+    if (!this.snowMetrics && typeof window !== 'undefined') {
+      this.snowMetrics = { width: window.innerWidth || 390, height: window.innerHeight || 844 };
+    }
+    const width = (this.snowMetrics && this.snowMetrics.width) || 390;
+    const height = (this.snowMetrics && this.snowMetrics.height) || 844;
+    const targetCount = 46;
     if (!this.snowflakes || this.snowflakes.length !== targetCount) {
       this.snowflakes = [];
       for (let i = 0; i < targetCount; i++) {
+        const layer = i % 5 === 0 ? 2 : (i % 2 === 0 ? 1 : 0); // 0: far small, 1: mid soft, 2: crystal
         this.snowflakes.push({
           x: Math.random() * width,
           y: Math.random() * height,
-          r: 1.4 + Math.random() * 2.4,
-          vy: 18 + Math.random() * 24,
+          r: layer === 2 ? (4.4 + Math.random() * 2.1) : (layer === 1 ? (2.5 + Math.random() * 1.3) : (1.4 + Math.random() * 0.9)),
+          vy: layer === 2 ? (28 + Math.random() * 14) : (layer === 1 ? (34 + Math.random() * 18) : (22 + Math.random() * 12)),
           swayPhase: Math.random() * Math.PI * 2,
-          swayAmp: 6 + Math.random() * 10,
-          alpha: 0.22 + Math.random() * 0.33,
-          crystal: i % 5 === 0
+          swayAmp: layer === 2 ? (10 + Math.random() * 8) : (5 + Math.random() * 7),
+          alpha: layer === 2 ? (0.72 + Math.random() * 0.18) : (layer === 1 ? (0.65 + Math.random() * 0.2) : (0.45 + Math.random() * 0.23)),
+          crystal: layer === 2
         });
       }
     }
+
+    const reducedMotion = Boolean(
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+    if (reducedMotion) return;
+
     for (let i = 0; i < this.snowflakes.length; i++) {
       const s = this.snowflakes[i];
       s.y += s.vy * dt;
-      s.swayPhase += dt * 1.1;
-      if (s.y > height + 10) {
-        s.y = -10;
+      s.swayPhase += dt * (s.crystal ? 0.9 : 1.15);
+      if (s.y > height + 14) {
+        s.y = -12;
         s.x = Math.random() * width;
       }
     }
   }
 
   /**
-   * Renders delicate snowflakes in the canvas background behind the board panel.
+   * Renders multi-layered snowfall on the dedicated fullscreen overlay canvas,
+   * softly dimming snowflakes over the 8x8 gameplay grid so blocks stay crisp and clear.
    */
-  drawSnowflakes(ctx) {
-    if (!this.isHoliday || !this.snowflakes || this.snowflakes.length === 0) return;
+  drawSnowflakes() {
+    if (!this.isHoliday || !this.snowCtx || !this.snowflakes || this.snowflakes.length === 0) return;
+    const ctx = this.snowCtx;
+    const width = (this.snowMetrics && this.snowMetrics.width) || 390;
+    const height = (this.snowMetrics && this.snowMetrics.height) || 844;
+    ctx.clearRect(0, 0, width, height);
+
+    const inGame = !this.isOnStartScreen() && this.metrics && this.canvasRect;
+    let bx0 = 0;
+    let by0 = 0;
+    let bx1 = 0;
+    let by1 = 0;
+    if (inGame) {
+      bx0 = this.canvasRect.left + this.metrics.boardX;
+      by0 = this.canvasRect.top + this.metrics.boardY;
+      bx1 = bx0 + this.metrics.boardSize;
+      by1 = by0 + this.metrics.boardSize;
+    }
+
     ctx.save();
+    ctx.shadowColor = 'rgba(186, 230, 253, 0.85)';
+    ctx.shadowBlur = 4;
     for (let i = 0; i < this.snowflakes.length; i++) {
       const s = this.snowflakes[i];
       const sx = s.x + Math.sin(s.swayPhase) * s.swayAmp;
-      ctx.globalAlpha = s.alpha;
+      let alpha = s.alpha;
+      if (inGame && sx >= bx0 && sx <= bx1 && s.y >= by0 && s.y <= by1) {
+        alpha *= 0.28;
+      }
+      ctx.globalAlpha = alpha;
+
       if (s.crystal) {
-        const cr = s.r * 1.45;
+        const cr = s.r;
+        const arm = cr * 0.62;
+        const br = cr * 0.28;
+        const rot = s.swayPhase * 0.35;
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 1.25;
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        for (let k = 0; k < 3; k++) {
-          const a = (k * Math.PI) / 3 + s.swayPhase * 0.25;
-          const dx = Math.cos(a) * cr;
-          const dy = Math.sin(a) * cr;
-          ctx.moveTo(sx - dx, s.y - dy);
-          ctx.lineTo(sx + dx, s.y + dy);
+        for (let k = 0; k < 6; k++) {
+          const a = rot + (k * Math.PI) / 3;
+          const ca = Math.cos(a);
+          const sa = Math.sin(a);
+          ctx.moveTo(sx, s.y);
+          ctx.lineTo(sx + ca * cr, s.y + sa * cr);
+          const mx = sx + ca * arm;
+          const my = s.y + sa * arm;
+          ctx.moveTo(mx, my);
+          ctx.lineTo(mx + Math.cos(a + 0.72) * br, my + Math.sin(a + 0.72) * br);
+          ctx.moveTo(mx, my);
+          ctx.lineTo(mx + Math.cos(a - 0.72) * br, my + Math.sin(a - 0.72) * br);
         }
         ctx.stroke();
       } else {
@@ -522,52 +575,77 @@ class BlockBlastGame {
   }
 
   /**
-   * Draws soft snow caps and a tiny holly twig on top corners of the 8x8 board within board bounds.
+   * Draws 3D cartoon snowdrifts and glossy holly leaves on top shoulders of the 8x8 board within bounds.
    */
   drawHolidayBoardDecor(ctx, now, boardX, boardY, boardSize) {
     if (!this.isHoliday) return;
     ctx.save();
 
-    // Left and right snowdrifts resting strictly along the top border edge (max 5px tall)
-    const drawSnowCap = (xStart, width, heightPeak) => {
+    // Expressive cartoon snow caps draping slightly onto the top border edge
+    const drawSnowCap = (xStart, width, heightPeak, dripDepth = 3.2) => {
+      // Soft icy bottom lip shadow
       ctx.beginPath();
-      ctx.moveTo(xStart, boardY + 1.5);
+      ctx.moveTo(xStart, boardY + dripDepth);
       ctx.bezierCurveTo(
-        xStart + width * 0.18,
+        xStart + width * 0.16,
         boardY - heightPeak,
-        xStart + width * 0.48,
-        boardY - heightPeak * 0.85,
-        xStart + width * 0.68,
-        boardY - heightPeak * 0.45
+        xStart + width * 0.45,
+        boardY - heightPeak * 0.92,
+        xStart + width * 0.64,
+        boardY - heightPeak * 0.48
       );
       ctx.bezierCurveTo(
-        xStart + width * 0.84,
-        boardY - heightPeak * 0.72,
+        xStart + width * 0.82,
+        boardY - heightPeak * 0.76,
         xStart + width * 0.96,
-        boardY - heightPeak * 0.2,
+        boardY - heightPeak * 0.18,
         xStart + width,
-        boardY + 1.5
+        boardY + dripDepth
       );
+      ctx.quadraticCurveTo(xStart + width * 0.76, boardY + dripDepth + 2.4, xStart + width * 0.5, boardY + 1.2);
+      ctx.quadraticCurveTo(xStart + width * 0.24, boardY + dripDepth + 2.2, xStart, boardY + dripDepth);
       ctx.closePath();
-      const grad = ctx.createLinearGradient(xStart, boardY - heightPeak, xStart, boardY + 2);
-      grad.addColorStop(0, '#ffffff');
-      grad.addColorStop(1, '#dbeafe');
-      ctx.fillStyle = grad;
-      ctx.shadowColor = 'rgba(15, 23, 42, 0.25)';
-      ctx.shadowBlur = 3;
+      ctx.fillStyle = '#c7e0ff';
+      ctx.shadowColor = 'rgba(15, 23, 42, 0.28)';
+      ctx.shadowBlur = 4;
       ctx.fill();
       ctx.shadowBlur = 0;
+
+      // Crisp pure-white top snow mass
+      ctx.beginPath();
+      ctx.moveTo(xStart, boardY + dripDepth - 1.4);
+      ctx.bezierCurveTo(
+        xStart + width * 0.16,
+        boardY - heightPeak,
+        xStart + width * 0.45,
+        boardY - heightPeak * 0.92,
+        xStart + width * 0.64,
+        boardY - heightPeak * 0.48
+      );
+      ctx.bezierCurveTo(
+        xStart + width * 0.82,
+        boardY - heightPeak * 0.76,
+        xStart + width * 0.96,
+        boardY - heightPeak * 0.18,
+        xStart + width,
+        boardY + dripDepth - 1.4
+      );
+      ctx.quadraticCurveTo(xStart + width * 0.76, boardY + dripDepth + 0.6, xStart + width * 0.5, boardY - 0.2);
+      ctx.quadraticCurveTo(xStart + width * 0.24, boardY + dripDepth + 0.5, xStart, boardY + dripDepth - 1.4);
+      ctx.closePath();
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
     };
 
-    drawSnowCap(boardX + 6, Math.min(72, boardSize * 0.22), 5.2);
-    drawSnowCap(boardX + boardSize - Math.min(82, boardSize * 0.25) - 6, Math.min(76, boardSize * 0.23), 5.0);
+    drawSnowCap(boardX + 4, Math.min(82, boardSize * 0.25), 8.8, 3.2);
+    drawSnowCap(boardX + boardSize - Math.min(88, boardSize * 0.27) - 4, Math.min(84, boardSize * 0.26), 8.2, 3.0);
 
-    // Small holly twig on the top-right shoulder
-    const hx = boardX + boardSize - 16;
-    const hy = boardY - 1.5;
+    // Glossy holly leaves & highlighted berries on the top-right shoulder
+    const hx = boardX + boardSize - 17;
+    const hy = boardY - 2;
     for (const leaf of [
-      { ang: -0.45, len: 10, wid: 4.2, color: '#22c55e' },
-      { ang: -2.45, len: 9.5, wid: 4.0, color: '#16a34a' }
+      { ang: -0.42, len: 12, wid: 5.0, color: '#22c55e', hi: '#86efac' },
+      { ang: -2.48, len: 11, wid: 4.8, color: '#16a34a', hi: '#4ade80' }
     ]) {
       ctx.save();
       ctx.translate(hx, hy);
@@ -576,20 +654,29 @@ class BlockBlastGame {
       ctx.ellipse(leaf.len * 0.5, 0, leaf.len * 0.5, leaf.wid * 0.5, 0, 0, Math.PI * 2);
       ctx.fillStyle = leaf.color;
       ctx.strokeStyle = '#14532d';
-      ctx.lineWidth = 0.8;
+      ctx.lineWidth = 0.9;
       ctx.fill();
       ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(leaf.len * 0.45, -leaf.wid * 0.14, leaf.len * 0.28, leaf.wid * 0.16, 0, 0, Math.PI * 2);
+      ctx.fillStyle = leaf.hi;
+      ctx.globalAlpha = 0.7;
+      ctx.fill();
       ctx.restore();
     }
 
-    ctx.fillStyle = '#ef4444';
-    ctx.strokeStyle = '#991b1b';
-    ctx.lineWidth = 0.7;
-    for (const [dx, dy] of [[0, -1], [-3, 1.2], [2.8, 1.3]]) {
+    for (const [dx, dy] of [[0, -1.5], [-3.4, 1.4], [3.2, 1.4]]) {
       ctx.beginPath();
-      ctx.arc(hx + dx, hy + dy, 2.1, 0, Math.PI * 2);
+      ctx.arc(hx + dx, hy + dy, 2.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#ef4444';
+      ctx.strokeStyle = '#991b1b';
+      ctx.lineWidth = 0.8;
       ctx.fill();
       ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(hx + dx - 0.7, hy + dy - 0.7, 0.85, 0, Math.PI * 2);
+      ctx.fillStyle = '#fecdd3';
+      ctx.fill();
     }
 
     ctx.restore();
@@ -1195,6 +1282,17 @@ class BlockBlastGame {
     this.canvas.width = Math.round(w * dpr);
     this.canvas.height = Math.round(h * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.canvasRect = rect;
+
+    if (this.snowCanvas && this.snowCtx) {
+      const sw = window.innerWidth || w;
+      const sh = window.innerHeight || h;
+      const sdpr = Math.min(window.devicePixelRatio || 1, 2);
+      this.snowCanvas.width = Math.round(sw * sdpr);
+      this.snowCanvas.height = Math.round(sh * sdpr);
+      this.snowCtx.setTransform(sdpr, 0, 0, sdpr, 0, 0);
+      this.snowMetrics = { width: sw, height: sh, dpr: sdpr };
+    }
 
     // Reserve space for dock at bottom (~22% of canvas height)
     const dockTargetH = Math.min(145, Math.max(105, Math.round(h * 0.22)));
@@ -2160,8 +2258,8 @@ class BlockBlastGame {
       this.boardFrameFlash = Math.max(0, this.boardFrameFlash - dt * 2.2);
     }
 
-    if (this.isHoliday && this.metrics) {
-      this.updateSnowflakes(dt, this.metrics.width, this.metrics.height);
+    if (this.isHoliday) {
+      this.updateSnowflakes(dt);
     }
 
     const easeOutBack = (x, overshoot = 1.35) => {
@@ -2377,7 +2475,7 @@ class BlockBlastGame {
     ctx.clearRect(0, 0, width, height);
 
     if (this.isHoliday) {
-      this.drawSnowflakes(ctx);
+      this.drawSnowflakes();
     }
 
     ctx.save();

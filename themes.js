@@ -653,30 +653,39 @@ function drawStyledBlock(ctx, x, y, size, color, themeId = 'classic', opts = {})
     roundRectPath(ctx, bx, by, bs, bs, giftRadius);
     ctx.clip();
 
-    const rw = Math.max(2.5, bs * 0.16);
+    const rw = Math.max(3, bs * 0.17);
     const cx = bx + bs * 0.5;
     const cy = by + bs * 0.5;
-    ctx.fillStyle = 'rgba(255, 240, 175, 0.88)';
-    ctx.strokeStyle = 'rgba(180, 105, 10, 0.35)';
-    ctx.lineWidth = 1;
 
+    const vGrad = ctx.createLinearGradient(cx - rw * 0.5, by, cx + rw * 0.5, by);
+    vGrad.addColorStop(0, '#fef3c7');
+    vGrad.addColorStop(0.5, '#ffffff');
+    vGrad.addColorStop(1, '#fde68a');
+    ctx.fillStyle = vGrad;
+    ctx.strokeStyle = 'rgba(180, 105, 10, 0.42)';
+    ctx.lineWidth = 1;
     ctx.fillRect(cx - rw * 0.5, by, rw, bs);
     ctx.strokeRect(cx - rw * 0.5 + 0.5, by, rw - 1, bs);
 
+    const hGrad = ctx.createLinearGradient(bx, cy - rw * 0.5, bx, cy + rw * 0.5);
+    hGrad.addColorStop(0, '#fef3c7');
+    hGrad.addColorStop(0.5, '#ffffff');
+    hGrad.addColorStop(1, '#fde68a');
+    ctx.fillStyle = hGrad;
     ctx.fillRect(bx, cy - rw * 0.5, bs, rw);
     ctx.strokeRect(bx, cy - rw * 0.5 + 0.5, bs, rw - 1);
 
-    const loopRx = Math.max(2.2, bs * 0.14);
-    const loopRy = Math.max(1.4, bs * 0.075);
+    const loopRx = Math.max(2.4, bs * 0.15);
+    const loopRy = Math.max(1.5, bs * 0.08);
     const loopOffset = loopRx * 0.72;
     ctx.fillStyle = '#ffe066';
-    ctx.strokeStyle = 'rgba(180, 105, 10, 0.45)';
+    ctx.strokeStyle = 'rgba(180, 105, 10, 0.5)';
     ctx.lineWidth = Math.max(0.8, bs * 0.025);
 
     for (const dir of [-1, 1]) {
       ctx.save();
       ctx.translate(cx + dir * loopOffset, cy - loopRy * 0.25);
-      ctx.rotate(dir * -0.49); // ±28 deg bow loops
+      ctx.rotate(dir * -0.49);
       ctx.beginPath();
       ctx.ellipse(0, 0, loopRx, loopRy, 0, 0, Math.PI * 2);
       ctx.fill();
@@ -685,7 +694,7 @@ function drawStyledBlock(ctx, x, y, size, color, themeId = 'classic', opts = {})
     }
 
     ctx.beginPath();
-    ctx.arc(cx, cy, Math.max(1.8, bs * 0.08), 0, Math.PI * 2);
+    ctx.arc(cx, cy, Math.max(2.0, bs * 0.085), 0, Math.PI * 2);
     ctx.fillStyle = '#ffd43b';
     ctx.fill();
     ctx.stroke();
