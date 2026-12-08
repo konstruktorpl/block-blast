@@ -58,7 +58,7 @@ class BlockBlastGame {
 
     // Persistent circular palette progression (never resets on new game, cycles endlessly)
     this.paletteIndex = parseInt(localStorage.getItem('bb_palette_idx') || '0', 10) || 0;
-    this.paletteProgress = parseInt(localStorage.getItem('bb_palette_pts') || '0', 10) || 0;
+    this.paletteMoves = parseInt(localStorage.getItem('bb_palette_moves') || '0', 10) || 0;
 
     // Intro Board Fill & Disassemble Animation State
     this.introAnim = {
@@ -1593,16 +1593,15 @@ class BlockBlastGame {
       window.questManager.onEvent('single_score', this.score);
     }
 
-    // Rotate color palette less frequently (every 800 pts), only when active theme supports dynamic palettes!
+    // Rotate color palette calmly every 24 placements (8 trays), decoupled from score & combos
     const baseTheme = (window.THEMES && (window.THEMES[this.themeId] || window.THEMES.classic)) || this.theme;
     if (baseTheme && baseTheme.supportsAutoPalette && this.autoPalette) {
-      this.paletteProgress += movePoints;
-      if (totalLines >= 1 && this.paletteProgress >= 800) {
-        const steps = Math.floor(this.paletteProgress / 800);
-        this.paletteProgress = this.paletteProgress % 800;
-        this.applyPaletteIndex(this.paletteIndex + steps);
+      this.paletteMoves = (this.paletteMoves || 0) + 1;
+      if (this.paletteMoves >= 24) {
+        this.paletteMoves = 0;
+        this.applyPaletteIndex(this.paletteIndex + 1);
       }
-      localStorage.setItem('bb_palette_pts', String(this.paletteProgress));
+      localStorage.setItem('bb_palette_moves', String(this.paletteMoves));
     }
 
     // Bump score animation
